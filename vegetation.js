@@ -81,16 +81,35 @@ function deadTree() {
 
 function grassTuft() {
   const parts = [];
-  for (let i = 0; i < 5; i++) {
-    const blade = new THREE.PlaneGeometry(0.14, 0.5, 2, 2);
-    blade.rotateY((i / 5) * Math.PI * 2);
-    blade.translate(0, 0.25, 0);
-    const c = i % 2 === 0 ? GRASS : GRASS_DARK;
-    // slight per-blade colour jitter
-    const col = new THREE.Color(c).offsetHSL(0, (Math.random() - 0.5) * 0.1, 0);
-    parts.push(withColor(blade, col));
+  for (let i = 0; i < 7; i++) {
+    const w = 0.09;
+    const h = 0.4 + Math.random() * 0.35;
+    const blade = new THREE.PlaneGeometry(w, h, 1, 3);
+    blade.translate(0, h / 2, 0);
+
+    const pos = blade.attributes.position;
+    const base = new THREE.Color(i % 2 === 0 ? GRASS : GRASS_DARK);
+    const colors = new Float32Array(pos.count * 3);
+    for (let v = 0; v < pos.count; v++) {
+      const t = pos.getY(v) / h;                 // 0 at root, 1 at tip
+      pos.setX(v, pos.getX(v) * (1 - t * 0.9));  // taper to a point
+      pos.setZ(v, t * t * 0.12);                 // bend forward
+      const c = base.clone().multiplyScalar(0.6 + 0.6 * t); // dark root, light tip
+      colors[v * 3] = c.r;
+      colors[v * 3 + 1] = c.g;
+      colors[v * 3 + 2] = c.b;
+    }
+    blade.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+
+    blade.rotateY(Math.random() * Math.PI * 2);
+    blade.translate((Math.random() - 0.5) * 0.3, 0, (Math.random() - 0.5) * 0.3);
+    parts.push(blade);
   }
-  return merge(parts);
+  const geo = mergeGeometries(parts);
+  // point all normals up so grass is lit like the ground
+  const n = geo.attributes.normal;
+  for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
+  return geo;
 }
 
 function reed() {
@@ -173,23 +192,25 @@ function applySway(mesh) {
     shader.uniforms.uTime = { value: 0 };
     shader.uniforms.uWindSpeed = { value: 0 };
     shader.uniforms.uWindDir = { value: new THREE.Vector2(1, 0) };
+    mesh.userData.swayUniforms = shader.uniforms;
     shader.vertexShader = shader.vertexShader
       .replace(
         'void main()',
         `uniform float uTime;
 uniform float uWindSpeed;
 uniform vec2 uWindDir;
+attribute float aSwayBase;
+attribute float aSwayTop;
 void main()`
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-vec4 worldPosition = modelMatrix * vec4( position, 1.0 );
-float sway = smoothstep( aSwayBase, aSwayTop, worldPosition.y );
-float angle = sin( uTime * 3.0 + worldPosition.x * 0.06 + instanceId * 0.7 ) * uWindSpeed;
-vec3 dir = vec3( uWindDir.x, 0.0, uWindDir.y );
-worldPosition.xyz += dir * angle * sway * 0.35;
-vec4 mvPosition = modelViewMatrix * vec4( worldPosition, 1.0 );`
+vec4 swayWorld = modelMatrix * instanceMatrix * vec4( transformed, 1.0 );
+float sway = smoothstep( aSwayBase, aSwayTop, swayWorld.y );
+float angle = sin( uTime * 3.0 + swayWorld.x * 0.06 + float(gl_InstanceID) * 0.7 ) * uWindSpeed;
+vec3 swayOffset = vec3( uWindDir.x, 0.0, uWindDir.y ) * angle * sway * 0.35;
+transformed += inverse( mat3( instanceMatrix ) ) * swayOffset;`
       );
   };
 }
@@ -266,9 +287,9 @@ export function createVegetation(scene) {
   const grassPts = scatter(next(), VIEW.x, VIEW.z, 150, 1500, 30);
   {
     const geo = grassTuft();
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true });
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide });
     const mesh = new THREE.InstancedMesh(geo, mat, grassPts.length);
-    mesh.castShadow = true;
+    mesh.castShadow = false;
     mesh.receiveShadow = true;
     applySway(mesh);
 
@@ -285,7 +306,7 @@ export function createVegetation(scene) {
       );
       mesh.setMatrixAt(i, matrix);
       swayBase[i] = p.h;
-      swayTop[i] = p.h + 0.5 * s;
+      swayTop[i] = p.h + 0.8 * s;
     });
     mesh.instanceMatrix.needsUpdate = true;
     mesh.geometry.setAttribute('aSwayBase', new THREE.InstancedBufferAttribute(swayBase, 1));
@@ -353,9 +374,11 @@ export function createVegetation(scene) {
       for (const key of Object.keys(m)) {
         const mesh = m[key];
         if (!mesh) continue;
-        mesh.material.uniforms.uTime.value += dt;
-        mesh.material.uniforms.uWindSpeed.value = speed * 0.06;
-        mesh.material.uniforms.uWindDir.value.copy(dir);
+                const u = mesh.userData.swayUniforms;
+        if (!u) continue; // shader not compiled yet
+        u.uTime.value += dt;
+        u.uWindSpeed.value = speed * 0.06;
+        u.uWindDir.value.copy(dir);
       }
     },
   };
