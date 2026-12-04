@@ -7,6 +7,9 @@ import { createCamera } from './camera.js';
 
 const scene = new THREE.Scene();
 
+// Fog disabled per step 1c requirements.
+scene.fog = null;
+
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -20,11 +23,17 @@ const { camera, controls } = createCamera(document.body);
 const sky = new Sky();
 sky.scale.setScalar(1000);
 sky.material.uniforms['sunPosition'].value.copy(sunPosition);
+// Day sky: less grey, warmer blue.
+sky.material.uniforms['turbidity'].value = 2;
+sky.material.uniforms['rayleigh'].value = 1.5;
+sky.material.uniforms['mieCoefficient'].value = 0.003;
 scene.add(sky);
 
-scene.add(createTerrain());
+// Night sky dome + stars (cross-faded in at night via updateLights).
 const lights = createLights();
-scene.add(lights.hemi, lights.dir, lights.moon);
+scene.add(lights.hemi, lights.dir, lights.moon, lights.skyDome, lights.stars);
+
+scene.add(createTerrain());
 
 // UI
 const clockEl = document.getElementById('clock');
@@ -58,7 +67,7 @@ function animate() {
   const dt = Math.min(clock.getDelta(), 0.1);
   time.update(dt);
 
-  updateLights(time.hour, lights);
+  updateLights(time.hour, camera, lights);
   sky.material.uniforms['sunPosition'].value.copy(sunPosition);
 
   controls.update();
