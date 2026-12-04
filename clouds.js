@@ -94,7 +94,6 @@ export function createClouds(scene) {
         // Amount & darkness follow cloudCover.
         mesh.material.opacity = THREE.MathUtils.clamp(0.1 + cover * 0.7, 0, 1);
         mesh.material.color.copy(color).multiplyScalar(1 - cover * 0.5);
-        mesh.material.color.clamp(0, 1);
         mesh.material.needsUpdate = true;
       }
     },

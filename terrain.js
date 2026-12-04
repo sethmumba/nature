@@ -11,12 +11,11 @@ const MUD = new THREE.Color(0x5a4433);
 const GRASS = new THREE.Color(0x6aa84f);
 const ROCK = new THREE.Color(0x7a7266);
 
-// River centreline, shared with water.js
 export function riverX(z) {
   return 14 * Math.sin(z * 0.05) + 7 * Math.sin(z * 0.13 + 2);
 }
 
-function height(x, z) {
+export function height(x, z) {
   const d = Math.abs(x - riverX(z));
   const hills = smoothstep(d, 6, 90) * 20;
   const rough =
@@ -25,17 +24,22 @@ function height(x, z) {
   const bed = (1 - smoothstep(d, 5, 9)) * 3;
   let h = hills + rough * smoothstep(d, 7, 35) - bed;
 
-  // Swamp basin: flat floor, raised rim, then blend into the hills
-  const r = Math.hypot(x - SWAMP.x, z - SWAMP.z);
-  if (r < 28) {
-    const basin = lerp(-2.8, 0.8, smoothstep(r, 9, 14));
-    h = lerp(basin, h, smoothstep(r, 14, 28));
+  // Distant mountains hide the edge of the land
+  const edge = smoothstep(Math.hypot(x, z), 130, 280);
+  h += edge * (22 + noise.noise(x * 0.015, z * 0.015, 7.5) * 18) * smoothstep(d, 12, 70);
+
+  // Swamp with an uneven shoreline and gentle sides
+  const r = Math.hypot(x - SWAMP.x, z - SWAMP.z) *
+    (1 + noise.noise(x * 0.09, z * 0.09, 2.2) * 0.5);
+  if (r < 40) {
+    const basin = lerp(-2.8, 0.2, smoothstep(r, 9, 15));
+    h = lerp(basin, h, smoothstep(r, 14, 40));
   }
   return h;
 }
 
 export function createTerrain() {
-  const geo = new THREE.PlaneGeometry(220, 220, 256, 256);
+  const geo = new THREE.PlaneGeometry(600, 600, 400, 400);
   geo.rotateX(-Math.PI / 2);
 
   const pos = geo.attributes.position;
