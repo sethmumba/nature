@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import { state } from './state.js';
 
-const { clamp } = THREE.MathUtils;
-
+const { clamp, smoothstep } = THREE.MathUtils;
 const RAIN_DROPS = 3000;
 const SNOW_FLAKES = 3000;
 const AREA = 420;
@@ -27,7 +26,7 @@ export function createPrecipitation(scene) {
   // Rain: short blue-white streaks.
   const rainGeo = dropGeometry(RAIN_DROPS);
   const rainMat = new THREE.PointsMaterial({
-    color: 0xccd6e8, size: 0.06, transparent: true,
+    color: 0xccd6e8, size: 0.6, transparent: true,
     depthWrite: false, fog: false, toneMapped: false,
   });
   const rain = new THREE.Points(rainGeo, rainMat);
@@ -37,7 +36,7 @@ export function createPrecipitation(scene) {
   // Snow: softer, slightly larger white flakes.
   const snowGeo = dropGeometry(SNOW_FLAKES);
   const snowMat = new THREE.PointsMaterial({
-    color: 0xeef3fb, size: 0.09, transparent: true,
+    color: 0xeef3fb, size: 1.1, transparent: true,
     depthWrite: false, fog: false, toneMapped: false,
   });
   const snow = new THREE.Points(snowGeo, snowMat);

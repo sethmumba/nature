@@ -53,7 +53,7 @@ export function createLights() {
   return { hemi, dir, moon, stars: createStars() };
 }
 
-export function updateLights(hour, camera, { hemi, dir, moon, stars }, cloudCover) {
+export function updateLights(hour, camera, { hemi, dir, moon, stars }, cloudCover, dt = 0) {
   const a = ((hour - 6) / 24) * Math.PI * 2;
   const y = Math.sin(a);
   sunPosition.set(-Math.cos(a), y * 0.3, -0.9).normalize();

@@ -134,7 +134,7 @@ function animate() {
   clouds.update(dt);
   precipitation.update(dt);
   updateUI();
-  updateLights(state.hour, camera, lights, state.cloudCover);
+  updateLights(state.hour, camera, lights, state.cloudCover, dt);
   updateSky(state.hour, sunPosition, camera);
 
   // Camera swing: rotate the camera position around the target once per day.
