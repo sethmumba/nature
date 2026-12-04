@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { state, update } from './state.js';
 import { sunPosition, createLights, updateLights } from './lights.js';
+import { createSky } from './sky.js';
 import { createTerrain } from './terrain.js';
 import { createCamera } from './camera.js';
 import { createWater } from './water.js';
+import { createVegetation } from './vegetation.js';
 
 const scene = new THREE.Scene();
 
@@ -16,20 +17,23 @@ renderer.toneMappingExposure = 0.5;
 document.body.appendChild(renderer.domElement);
 
 const { camera, controls } = createCamera(document.body);
-
-const sky = new Sky();
-sky.scale.setScalar(1000);
-sky.material.uniforms.turbidity.value = 2;
-sky.material.uniforms.rayleigh.value = 1.5;
-sky.material.uniforms.mieCoefficient.value = 0.003;
-scene.add(sky);
+camera.far = 3000;
+camera.position.set(0, 28, 120);
+camera.updateProjectionMatrix();
+controls.target.set(0, 18, 0);
+controls.maxPolarAngle = Math.PI * 0.49;
+controls.maxDistance = 200;
+controls.update();
 
 const lights = createLights();
-scene.add(lights.hemi, lights.dir, lights.moon, lights.skyDome, lights.stars);
+scene.add(lights.hemi, lights.dir, lights.moon, lights.stars);
+const updateSky = createSky(scene);
 scene.add(createTerrain());
-
 const water = createWater();
 scene.add(water.group);
+
+const veg = createVegetation(scene);
+console.log('vegetation counts:', veg.counts);
 
 const el = (id) => document.getElementById(id);
 
@@ -39,29 +43,15 @@ function formatTime(hour) {
   return `${h}:${m}`;
 }
 
-// ---- Time controls ----
-const clockEl = el('clock');
-const sliderEl = el('timeSlider');
-const playBtn = el('playPause');
-
-function updateUI() {
-  clockEl.textContent = formatTime(state.hour);
-  sliderEl.value = state.hour.toFixed(1);
-  playBtn.textContent = state.playing ? 'Pause' : 'Play';
-}
-
-sliderEl.addEventListener('input', () => {
-  state.hour = parseFloat(sliderEl.value) % 24;
+el('timeSlider').addEventListener('input', (e) => {
+  state.hour = parseFloat(e.target.value) % 24;
   state.playing = false;
 });
-
-playBtn.addEventListener('click', () => {
+el('playPause').addEventListener('click', () => {
   state.playing = !state.playing;
 });
 
-// ---- Debug panel ----
 const forceSeason = el('forceSeason');
-
 forceSeason.addEventListener('change', () => {
   const v = forceSeason.value;
   state.forced.season = v && v !== 'auto' ? v : null;
@@ -74,7 +64,6 @@ const sliders = {
   forceRain: 'rain',
   forceRiver: 'riverLevel',
 };
-
 for (const [id, key] of Object.entries(sliders)) {
   el(id).addEventListener('input', (e) => {
     state.forced[key] = parseFloat(e.target.value);
@@ -86,8 +75,12 @@ el('debugAuto').addEventListener('click', () => {
   forceSeason.selectedIndex = 0;
 });
 
-function updateDebug() {
-  el('d-hour').textContent = formatTime(state.hour);
+function updateUI() {
+  const time = formatTime(state.hour);
+  el('clock').textContent = time;
+  el('timeSlider').value = state.hour.toFixed(1);
+  el('playPause').textContent = state.playing ? 'Pause' : 'Play';
+  el('d-hour').textContent = time;
   el('d-day').textContent = state.day;
   el('d-season').textContent = state.season;
   el('d-temp').textContent = `${state.temperature.toFixed(1)} °C`;
@@ -98,20 +91,17 @@ function updateDebug() {
   el('d-river').textContent = state.riverLevel.toFixed(2);
 }
 
-// ---- Loop ----
 const clock = new THREE.Clock();
 
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.1);
   update(dt);
-
   water.update(dt);
+  veg.update(dt);
   updateUI();
-  updateDebug();
   updateLights(state.hour, camera, lights);
-  sky.material.uniforms.sunPosition.value.copy(sunPosition);
-
+  updateSky(state.hour, sunPosition, camera);
   controls.update();
   renderer.render(scene, camera);
 }
