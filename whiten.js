@@ -22,7 +22,7 @@ export function applyWhite(mesh, { slope = false, tint = null } = {}) {
         shader.vertexShader = 'varying float vSnow;\n' + shader.vertexShader.replace(
           /void main\(\)\s*\{/,
           `void main() {
-            vSnow = ${slope ? 'smoothstep(0.55, 0.95, normal.y)' : '1.0'};`
+            vSnow = ${slope ? 'smoothstep(normal.y, 0.55, 0.95)' : '1.0'};`
         );
 
         shader.fragmentShader =

@@ -213,7 +213,7 @@ void main()`
         '#include <begin_vertex>',
         `#include <begin_vertex>
 vec4 swayWorld = modelMatrix * instanceMatrix * vec4( transformed, 1.0 );
-float sway = smoothstep( aSwayBase, aSwayTop, swayWorld.y );
+float sway = smoothstep( swayWorld.y, aSwayBase, aSwayTop );
 float angle = sin( uTime * 3.0 + swayWorld.x * 0.06 + float(gl_InstanceID) * 0.7 ) * uWindSpeed;
 vec3 swayOffset = vec3( uWindDir.x, 0.0, uWindDir.y ) * angle * sway * 0.35;
 transformed += inverse( mat3( instanceMatrix ) ) * swayOffset;`

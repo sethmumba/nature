@@ -62,7 +62,7 @@ export function updateLights(hour, camera, { hemi, dir, moon, stars }, cloudCove
   const twilight = 1 - smoothstep(Math.abs(y), 0, 0.35);
 
   // Overcast dims the sun gradually.
-  const overcast = smoothstep(0.3, 1, cloudCover);
+  const overcast = smoothstep(cloudCover, 0.3, 1);
   const sunBase = 4.5 * smoothstep(y, -0.08, 0.3);
   dir.intensity = sunBase * (1 - overcast * 0.7);
 
