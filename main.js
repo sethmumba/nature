@@ -8,6 +8,7 @@ import { createWater } from './water.js';
 import { createVegetation } from './vegetation.js';
 import { createClouds } from './clouds.js';
 import { createPrecipitation } from './precipitation.js';
+import { createBirds } from './birds.js';
 
 const scene = new THREE.Scene();
 
@@ -40,6 +41,7 @@ console.log('vegetation counts:', veg.counts);
 
 const clouds = createClouds(scene);
 const precipitation = createPrecipitation(scene, camera);
+const birds = createBirds(scene);
 
 const el = (id) => document.getElementById(id);
 
@@ -138,6 +140,7 @@ function animate() {
   veg.update(dt);
   clouds.update(dt);
   precipitation.update(dt);
+  birds.update(dt);
   updateUI();
   updateLights(state.hour, camera, lights, state.cloudCover, dt);
   updateSky(state.hour, sunPosition, camera);
