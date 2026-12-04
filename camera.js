@@ -3,19 +3,21 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
 export function createCamera(domElement) {
   const camera = new THREE.PerspectiveCamera(
-    60,
+    55,
     window.innerWidth / window.innerHeight,
     0.1,
-    500
+    800
   );
-  camera.position.set(0, 70, 100);
-  camera.lookAt(0, 0, 0);
+  // Higher and further back so the whole 220x220 valley is in view.
+  camera.position.set(0, 125, 170);
+  camera.lookAt(0, 6, -15);
 
   const controls = new OrbitControls(camera, domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.05;
-  controls.minDistance = 20;
-  controls.maxDistance = 250;
+  controls.target.set(0, 6, -15);
+  controls.minDistance = 60;
+  controls.maxDistance = 500;
 
   return { camera, controls };
 }
