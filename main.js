@@ -1,14 +1,11 @@
 import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
-import { state } from './state.js';
+import { state, update } from './state.js';
 import { sunPosition, createLights, updateLights } from './lights.js';
 import { createTerrain } from './terrain.js';
 import { createCamera } from './camera.js';
 
 const scene = new THREE.Scene();
-
-// Fog disabled per step 1c requirements.
-scene.fog = null;
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -19,115 +16,94 @@ document.body.appendChild(renderer.domElement);
 
 const { camera, controls } = createCamera(document.body);
 
-// Sky addon, scaled to surround the scene.
 const sky = new Sky();
 sky.scale.setScalar(1000);
-sky.material.uniforms['sunPosition'].value.copy(sunPosition);
-// Day sky: less grey, warmer blue.
-sky.material.uniforms['turbidity'].value = 2;
-sky.material.uniforms['rayleigh'].value = 1.5;
-sky.material.uniforms['mieCoefficient'].value = 0.003;
+sky.material.uniforms.turbidity.value = 2;
+sky.material.uniforms.rayleigh.value = 1.5;
+sky.material.uniforms.mieCoefficient.value = 0.003;
 scene.add(sky);
 
-// Night sky dome + stars (cross-faded in at night via updateLights).
 const lights = createLights();
 scene.add(lights.hemi, lights.dir, lights.moon, lights.skyDome, lights.stars);
-
 scene.add(createTerrain());
 
-// UI
-const clockEl = document.getElementById('clock');
-const sliderEl = document.getElementById('timeSlider');
-const playBtn = document.getElementById('playPause');
+const el = (id) => document.getElementById(id);
+
+function formatTime(hour) {
+  const h = String(Math.floor(hour)).padStart(2, '0');
+  const m = String(Math.floor((hour % 1) * 60)).padStart(2, '0');
+  return `${h}:${m}`;
+}
+
+// ---- Time controls ----
+const clockEl = el('clock');
+const sliderEl = el('timeSlider');
+const playBtn = el('playPause');
 
 function updateUI() {
-  clockEl.textContent = state.hour.toFixed(0).toString().padStart(2, '0') + ':00';
+  clockEl.textContent = formatTime(state.hour);
   sliderEl.value = state.hour.toFixed(1);
   playBtn.textContent = state.playing ? 'Pause' : 'Play';
 }
 
 sliderEl.addEventListener('input', () => {
-  state.hour = parseFloat(sliderEl.value);
+  state.hour = parseFloat(sliderEl.value) % 24;
   state.playing = false;
-  updateUI();
 });
 
 playBtn.addEventListener('click', () => {
   state.playing = !state.playing;
-  updateUI();
 });
-
-updateUI();
 
 // ---- Debug panel ----
-const d = {
-  hour: document.getElementById('d-hour'),
-  day: document.getElementById('d-day'),
-  season: document.getElementById('d-season'),
-  temp: document.getElementById('d-temp'),
-  cloud: document.getElementById('d-cloud'),
-  rain: document.getElementById('d-rain'),
-  wind: document.getElementById('d-wind'),
-  soil: document.getElementById('d-soil'),
-  river: document.getElementById('d-river'),
-  forceSeason: document.getElementById('forceSeason'),
-  forceTemp: document.getElementById('forceTemp'),
-  forceCloud: document.getElementById('forceCloud'),
-  forceWind: document.getElementById('forceWind'),
-  forceRain: document.getElementById('forceRain'),
-  autoBtn: document.getElementById('debugAuto'),
+const forceSeason = el('forceSeason');
+
+forceSeason.addEventListener('change', () => {
+  const v = forceSeason.value;
+  state.forced.season = v && v !== 'auto' ? v : null;
+});
+
+const sliders = {
+  forceTemp: 'temperature',
+  forceCloud: 'cloudCover',
+  forceWind: 'windSpeed',
+  forceRain: 'rain',
 };
 
-d.forceSeason.addEventListener('change', () => {
-  state.forced.season = d.forceSeason.value || null;
-});
-d.forceTemp.addEventListener('input', () => {
-  state.forced.temperature = parseFloat(d.forceTemp.value) || null;
-});
-d.forceCloud.addEventListener('input', () => {
-  state.forced.cloudCover = parseFloat(d.forceCloud.value);
-});
-d.forceWind.addEventListener('input', () => {
-  state.forced.windSpeed = parseFloat(d.forceWind.value);
-});
-d.forceRain.addEventListener('input', () => {
-  state.forced.rain = parseFloat(d.forceRain.value);
-});
-d.autoBtn.addEventListener('click', () => {
-  state.forced.season = null;
-  state.forced.temperature = null;
-  state.forced.cloudCover = null;
-  state.forced.windSpeed = null;
-  state.forced.windDirection = null;
-  state.forced.rain = null;
-  d.forceSeason.value = '';
+for (const [id, key] of Object.entries(sliders)) {
+  el(id).addEventListener('input', (e) => {
+    state.forced[key] = parseFloat(e.target.value);
+  });
+}
+
+el('debugAuto').addEventListener('click', () => {
+  for (const key of Object.keys(state.forced)) state.forced[key] = null;
+  forceSeason.selectedIndex = 0;
 });
 
 function updateDebug() {
-  d.hour.textContent = Math.floor(state.hour).toString().padStart(2, '0') + ':00';
-  d.day.textContent = state.day;
-  d.season.textContent = state.season;
-  d.temp.textContent = state.temperature.toFixed(1) + ' °C';
-  d.cloud.textContent = state.cloudCover.toFixed(2);
-  d.rain.textContent = state.rain.toFixed(2);
-  d.wind.textContent = state.wind.speed.toFixed(1);
-  d.soil.textContent = state.soilMoisture.toFixed(2);
-  d.river.textContent = state.riverLevel.toFixed(2);
+  el('d-hour').textContent = formatTime(state.hour);
+  el('d-day').textContent = state.day;
+  el('d-season').textContent = state.season;
+  el('d-temp').textContent = `${state.temperature.toFixed(1)} °C`;
+  el('d-cloud').textContent = state.cloudCover.toFixed(2);
+  el('d-rain').textContent = state.rain.toFixed(2);
+  el('d-wind').textContent = state.wind.speed.toFixed(1);
+  el('d-soil').textContent = state.soilMoisture.toFixed(2);
+  el('d-river').textContent = state.riverLevel.toFixed(2);
 }
 
+// ---- Loop ----
 const clock = new THREE.Clock();
 
 function animate() {
   requestAnimationFrame(animate);
-
-  const dt = Math.min(clock.getDelta(), 0.1);
-  state.update(dt);
+  update(Math.min(clock.getDelta(), 0.1));
 
   updateUI();
   updateDebug();
-
   updateLights(state.hour, camera, lights);
-  sky.material.uniforms['sunPosition'].value.copy(sunPosition);
+  sky.material.uniforms.sunPosition.value.copy(sunPosition);
 
   controls.update();
   renderer.render(scene, camera);
