@@ -13,8 +13,8 @@ const { smoothstep } = THREE.MathUtils;
 
 const WATER_Y_BASE = -2.4; // surface y = WATER_Y_BASE + riverLevel
 const RIVER_WIDTH = 24;    // wide enough that edges always sit on dry land
-const Z_START = 60;        // near end of the river
-const Z_END = -105;        // far end (river runs away from the camera)
+const Z_START = 110;        // near end of the river
+const Z_END = -110;        // far end (river runs away from the camera)
 const Z_STEP = 1;
 
 const noise = new ImprovedNoise();
@@ -94,8 +94,7 @@ function buildRibbon() {
 
     if (z < Z_START) {
       // two triangles stitching this strip to the previous one
-      indices.push(vertex - 2, vertex, vertex - 1, vertex - 1, vertex, vertex + 1);
-    }
+indices.push(vertex - 2, vertex - 1, vertex, vertex - 1, vertex + 1, vertex);    }
     vertex += 2;
   }
 
