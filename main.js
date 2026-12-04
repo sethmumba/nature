@@ -6,6 +6,8 @@ import { createTerrain } from './terrain.js';
 import { createCamera } from './camera.js';
 import { createWater } from './water.js';
 import { createVegetation } from './vegetation.js';
+import { createClouds } from './clouds.js';
+import { createPrecipitation } from './precipitation.js';
 
 const scene = new THREE.Scene();
 
@@ -34,6 +36,9 @@ scene.add(water.group);
 
 const veg = createVegetation(scene);
 console.log('vegetation counts:', veg.counts);
+
+const clouds = createClouds(scene);
+const precipitation = createPrecipitation(scene);
 
 const el = (id) => document.getElementById(id);
 
@@ -75,6 +80,29 @@ el('debugAuto').addEventListener('click', () => {
   forceSeason.selectedIndex = 0;
 });
 
+el('btnClear').addEventListener('click', () => {
+  state.forced.cloudCover = 0;
+  state.forced.rain = 0;
+  state.forced.temperature = null;
+  state.forced.riverLevel = null;
+});
+el('btnRain').addEventListener('click', () => {
+  state.forced.cloudCover = 1;
+  state.forced.rain = 1;
+  state.forced.temperature = 10;
+});
+el('btnStorm').addEventListener('click', () => {
+  state.forced.cloudCover = 1;
+  state.forced.rain = 1;
+  state.forced.windSpeed = 14;
+  state.forced.temperature = 8;
+});
+el('btnSnow').addEventListener('click', () => {
+  state.forced.cloudCover = 1;
+  state.forced.rain = 1;
+  state.forced.temperature = -3;
+});
+
 function updateUI() {
   const time = formatTime(state.hour);
   el('clock').textContent = time;
@@ -103,8 +131,10 @@ function animate() {
   update(dt);
   water.update(dt);
   veg.update(dt);
+  clouds.update(dt);
+  precipitation.update(dt);
   updateUI();
-  updateLights(state.hour, camera, lights);
+  updateLights(state.hour, camera, lights, state.cloudCover);
   updateSky(state.hour, sunPosition, camera);
 
   // Camera swing: rotate the camera position around the target once per day.
