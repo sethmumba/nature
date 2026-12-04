@@ -6,7 +6,7 @@ export function createCamera(domElement) {
     55,
     window.innerWidth / window.innerHeight,
     0.1,
-    800
+    3000
   );
   // Higher and further back so the whole 220x220 valley is in view.
   camera.position.set(0, 125, 170);
