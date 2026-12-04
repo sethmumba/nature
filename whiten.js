@@ -1,62 +1,44 @@
 import * as THREE from 'three';
 
-// Shared shader helper for whitening by snow depth.
-//
-// Applies a `uSnow` uniform (0 = none, 1 = fully white) that tints the
-// fragment's diffuse colour toward white. Used by terrain, vegetation and
-// water so every surface whitens with the same helper.
-//
-// Options:
-//   slope: when true, a per-vertex `vSnow` varying scales the whitening by
-//          surface flatness (flat ground holds more snow than steep slopes).
-//   tint:  an optional hex/color applied as a uniform `uTint` multiplier in
-//          the fragment shader (seasonal grass/leaf colour).
-//
-// Any existing `onBeforeCompile` hook is chained, so this composes with the
-// sway shader (trees/grass) and other helpers.
+// Shared snow whitening and optional tint for any mesh.
+// uSnow: 0 = none, 1 = white. slope: only flatter faces hold snow.
 export function applyWhite(mesh, { slope = false, tint = null } = {}) {
-  const prev = mesh.onBeforeCompile;
+  for (const material of [].concat(mesh.material)) {
+    // A material shared by several meshes is patched only once
+    if (!material.userData.white) {
+      const uniforms = {
+        uSnow: { value: 0 },
+        uTint: { value: new THREE.Color(tint ?? 0xffffff) },
+      };
+      material.userData.white = uniforms;
 
-  const vertexInject = slope ? `varying float vSnow;\n` : '';
-  const vertexSnow = slope
-    ? `float slope = length(normalize(normalMatrix * normal).xz);\nvSnow = 1.0 - clamp(slope, 0.0, 1.0);\n`
-    : '';
-  const tintFrag = tint ? `diffuseColor.rgb *= uTint;\n` : '';
-  const fragmentDecl = slope ? `varying float vSnow;\n` : '';
-  const fragmentSnow = slope
-    ? `diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), uSnow * vSnow);\n`
-    : `diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), uSnow);\n`;
+      const prev = material.onBeforeCompile;
+      const prevKey = prev.toString();
 
-  mesh.onBeforeCompile = (shader) => {
-    if (prev) prev(shader);
+      material.onBeforeCompile = (shader, renderer) => {
+        prev.call(material, shader, renderer);
+        Object.assign(shader.uniforms, uniforms);
 
-    shader.uniforms.uSnow = { value: 0 };
-    mesh.userData.whiteUniform = shader.uniforms.uSnow;
+        shader.vertexShader = 'varying float vSnow;\n' + shader.vertexShader.replace(
+          /void main\(\)\s*\{/,
+          `void main() {
+            vSnow = ${slope ? 'smoothstep(0.55, 0.95, normal.y)' : '1.0'};`
+        );
 
-    if (tint) {
-      const t = new THREE.Color(tint);
-      shader.uniforms.uTint = { value: t };
-      mesh.userData.tintUniform = shader.uniforms.uTint;
+        shader.fragmentShader =
+          'uniform float uSnow;\nuniform vec3 uTint;\nvarying float vSnow;\n' +
+          shader.fragmentShader.replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+            diffuseColor.rgb *= uTint;
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92), uSnow * vSnow);`
+          );
+      };
+      material.customProgramCacheKey = () => `${prevKey}|white|${slope}`;
+      material.needsUpdate = true;
     }
 
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        'void main()',
-        `uniform float uSnow;\n${vertexInject}void main()`
-      )
-      .replace(
-        '#include <project_vertex>',
-        `#include <project_vertex>${vertexSnow}`
-      );
-
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        'void main()',
-        `uniform float uSnow;\n${fragmentDecl}void main()`
-      )
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>${tintFrag}${fragmentSnow}`
-      );
-  };
+    mesh.userData.whiteUniform = material.userData.white.uSnow;
+    mesh.userData.tintUniform = material.userData.white.uTint;
+  }
 }

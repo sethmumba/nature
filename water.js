@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { riverX } from './terrain.js';
+const { smoothstep } = THREE.MathUtils;import { riverX } from './terrain.js';
 import { state } from './state.js';
 import { applyWhite } from './whiten.js';
 
@@ -79,9 +79,9 @@ export function createWater() {
       const level = Number.isFinite(state.riverLevel) ? state.riverLevel : 0.5;
       group.position.y = -2.4 + level;
       // Ice thickens => water paler and slower; thaw reverses.
-      const ice = smoothstep(0, 3, state.ice);
-      river.userData.whiteUniform.value = ice;
-      swamp.userData.whiteUniform.value = ice;
+      const ice = smoothstep(state.ice, 0, 0.6);
+      river.userData.whiteUniform.value = ice * 0.7;
+      swamp.userData.whiteUniform.value = ice * 0.7;
       normalMap.offset.y += (0.12 + state.wind.speed * 0.018) * (1 - ice * 0.9) * dt;
       riverMat.normalScale.setScalar((0.5 + state.wind.speed * 0.04) * (1 - ice * 0.9));
     },

@@ -145,7 +145,8 @@ export function update(dt) {
   const evaporation = Math.max(0, state.temperature - 15) * 0.0005 * dt;
   // Dry weather drains soil slowly so it doesn't stick at 1 after rain stops.
   const dryDrain = state.rain > 0 ? 0 : 0.0001 * dt;
-  state.soilMoisture += state.rain * 0.5 * dt - evaporation - dryDrain;
+  const liquidRain = state.temperature > 0 ? state.rain : 0;
+state.soilMoisture += liquidRain * 0.5 * dt - evaporation - dryDrain;
   state.soilMoisture = clamp(state.soilMoisture, 0, 1);
 
   // River rises when soil is moist, dries toward 0.5 when dry, settles around 0.5.

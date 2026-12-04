@@ -43,7 +43,7 @@ export function createPrecipitation(scene, camera) {
   // Snow: softer, slightly larger white flakes (Points are naturally round).
   const snowGeo = dropGeometry(SNOW_FLAKES);
   const snowMat = new THREE.PointsMaterial({
-    color: 0xeef3fb, size: 1.1, transparent: true, sizeAttenuation: false,
+    color: 0xeef3fb, size: 3, transparent: true, sizeAttenuation: false,
     depthWrite: false, fog: false, toneMapped: false,
   });
   const snow = new THREE.Points(snowGeo, snowMat);
@@ -68,8 +68,15 @@ export function createPrecipitation(scene, camera) {
     baseSnow[i * 3 + 2] = cz + (Math.random() - 0.5) * AREA;
   }
 
-  for (let i = 0; i < RAIN_DROPS; i++) initRain(i, 0, 0);
-  for (let i = 0; i < SNOW_FLAKES; i++) initSnow(i, 0, 0);
+    // First fill: spread through the whole height so it shows at once
+  for (let i = 0; i < RAIN_DROPS; i++) {
+    initRain(i, 0, 40);
+    baseRain[i * 3 + 1] = Math.random() * TOP_Y;
+  }
+  for (let i = 0; i < SNOW_FLAKES; i++) {
+    initSnow(i, 0, 40);
+    baseSnow[i * 3 + 1] = Math.random() * TOP_Y;
+  }
 
   const color = new THREE.Color();
   const dir = new THREE.Vector2();
@@ -120,6 +127,7 @@ export function createPrecipitation(scene, camera) {
           const tx = x - slantX * streakLen;
           const ty = y + streakLen * 0.9;
           const tz = z - slantZ * streakLen;
+          b[i * 3] = x; b[i * 3 + 1] = y; b[i * 3 + 2] = z;
           p[i * 6] = x; p[i * 6 + 1] = y; p[i * 6 + 2] = z;
           p[i * 6 + 3] = tx; p[i * 6 + 4] = ty; p[i * 6 + 5] = tz;
         }

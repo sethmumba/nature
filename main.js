@@ -30,7 +30,8 @@ controls.update();
 const lights = createLights();
 scene.add(lights.hemi, lights.dir, lights.moon, lights.stars);
 const updateSky = createSky(scene);
-scene.add(createTerrain());
+const terrain = createTerrain();
+scene.add(terrain);
 const water = createWater();
 scene.add(water.group);
 
@@ -131,7 +132,9 @@ function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.1);
   update(dt);
-  water.update(dt);
+    water.update(dt);
+  terrain.userData.whiteUniform.value =
+    THREE.MathUtils.smoothstep(state.snowDepth, 0, 1.2);
   veg.update(dt);
   clouds.update(dt);
   precipitation.update(dt);

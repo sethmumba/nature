@@ -481,7 +481,7 @@ export function createVegetation(scene) {
       else if (season === 'spring') bareTarget = 0.3;
 
       // ---- snow whitening (shared helper) ----
-      const snow = smoothstep(0, 3, state.snowDepth);
+      const snow = smoothstep(state.snowDepth, 0, 1.2);
       const setWhite = (mesh) => {
         const u = mesh && mesh.userData.whiteUniform;
         if (u) u.value = snow;
