@@ -38,19 +38,23 @@ export function createTerrain() {
     v.y = h;
     pos.setXYZ(i, v.x, h, v.z);
 
-    // Colours by height: brown below -1, blend to green by 0.5,
-    // blend green to grey-brown between 18 and 25. Slightly brighter green.
-    if (h < -1) {
+    // Colours by height: brown below -2, blend to green by 1,
+    // blend green to grey-brown between 14 and 26. Slightly brighter green.
+    if (h < -2) {
       c.setHex(0x5a4433);
-    } else if (h < 0.5) {
-      const t = smoothstep(-1, 0.5, h);
+    } else if (h < 1) {
+      const t = smoothstep(-2, 1, h);
       c.setHex(0x5a4433).lerp(c.setHex(0x6aa84f), t);
-    } else if (h > 18) {
-      const t = smoothstep(18, 25, h);
+    } else if (h > 14) {
+      const t = smoothstep(14, 26, h);
       c.setHex(0x6aa84f).lerp(c.setHex(0x7a7266), t);
     } else {
       c.setHex(0x6aa84f);
     }
+
+    // Slight noise variation so colour edges aren't perfectly flat.
+    const n = noise.noise(x * 0.08, z * 0.08, 0) * 0.05;
+    c.offsetHSL(0, n * 0.5, n);
     c.toArray(colors, i * 3);
   }
 
