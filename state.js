@@ -46,6 +46,7 @@ export const state = {
     windSpeed: null,
     windDirection: null,
     rain: null,
+    riverLevel: null,
   },
 };
 
@@ -120,7 +121,13 @@ export function update(dt) {
   const evaporation = Math.max(0, state.temperature - 15) * 0.0005 * dt;
   state.soilMoisture += state.rain * 0.5 * dt - evaporation;
   state.soilMoisture = clamp(state.soilMoisture, 0, 1);
-  state.riverLevel += (state.soilMoisture - 0.5) * 0.02 * dt;
+
+  // River rises when soil is moist, dries toward 0.5 when dry, settles around 0.5.
+  const riverTarget = 0.5 + (state.soilMoisture - 0.5) * 0.8;
+  state.riverLevel += (riverTarget - state.riverLevel) * 0.02 * dt;
+  if (state.forced.riverLevel != null) {
+    state.riverLevel = state.forced.riverLevel;
+  }
   state.riverLevel = clamp(state.riverLevel, 0, 2);
 
   // snowDepth and ice are held at their defaults here; seasonal build-up/melt

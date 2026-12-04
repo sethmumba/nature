@@ -4,6 +4,7 @@ import { state, update } from './state.js';
 import { sunPosition, createLights, updateLights } from './lights.js';
 import { createTerrain } from './terrain.js';
 import { createCamera } from './camera.js';
+import { createWater } from './water.js';
 
 const scene = new THREE.Scene();
 
@@ -26,6 +27,9 @@ scene.add(sky);
 const lights = createLights();
 scene.add(lights.hemi, lights.dir, lights.moon, lights.skyDome, lights.stars);
 scene.add(createTerrain());
+
+const water = createWater();
+scene.add(water.group);
 
 const el = (id) => document.getElementById(id);
 
@@ -68,6 +72,7 @@ const sliders = {
   forceCloud: 'cloudCover',
   forceWind: 'windSpeed',
   forceRain: 'rain',
+  forceRiver: 'riverLevel',
 };
 
 for (const [id, key] of Object.entries(sliders)) {
@@ -98,8 +103,10 @@ const clock = new THREE.Clock();
 
 function animate() {
   requestAnimationFrame(animate);
-  update(Math.min(clock.getDelta(), 0.1));
+  const dt = Math.min(clock.getDelta(), 0.1);
+  update(dt);
 
+  water.update(dt);
   updateUI();
   updateDebug();
   updateLights(state.hour, camera, lights);

@@ -5,7 +5,8 @@ const noise = new ImprovedNoise();
 const { smoothstep } = THREE.MathUtils;
 
 // Winding centreline of the river as it runs away from the camera.
-function riverX(z) {
+// Shared by terrain.js and water.js so the water follows the same path.
+export function riverX(z) {
   return 14 * Math.sin(z * 0.05) + 7 * Math.sin(z * 0.13 + 2);
 }
 

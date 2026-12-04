@@ -75,4 +75,59 @@ describe('world state', () => {
     }
     expect(state.rain).toBeGreaterThan(0);
   });
+
+  it('riverLevel rises when soil is moist and falls when dry', () => {
+    Object.assign(state, {
+      hour: 7, day: 0, season: 'spring', temperature: 12,
+      cloudCover: 1, wind: { speed: 2, direction: 0 }, rain: 0,
+      snowDepth: 0, ice: 0, soilMoisture: 0.5, riverLevel: 0.5,
+      playing: true, auto: true,
+      forced: { season: null, temperature: null, cloudCover: null,
+        windSpeed: null, windDirection: null, rain: null, riverLevel: null },
+    });
+
+    // Heavy rain raises soil moisture, which raises the river.
+    state.forced.cloudCover = 1;
+    state.forced.rain = 1;
+    state.forced.temperature = 10; // suppress evaporation (computed temp is overwritten each frame)
+    const start = state.riverLevel;
+    for (let i = 0; i < 2000; i++) {
+      update(0.1);
+    }
+    expect(state.riverLevel).toBeGreaterThan(start);
+    const afterRain = state.riverLevel;
+
+    // Dry heat lowers the river back toward 0.5.
+    state.forced.rain = 0;
+    state.forced.temperature = 35; // strong evaporation
+    for (let i = 0; i < 4000; i++) {
+      update(0.1);
+    }
+    expect(state.riverLevel).toBeLessThan(afterRain);
+    expect(state.riverLevel).toBeGreaterThanOrEqual(0);
+    expect(state.riverLevel).toBeLessThanOrEqual(2);
+
+    // Settles around 0.5 with neutral soil moisture (no evaporation, no rain).
+    state.forced.cloudCover = 0;
+    state.forced.rain = null;
+    state.forced.temperature = 15;
+    state.soilMoisture = 0.5;
+    for (let i = 0; i < 4000; i++) {
+      update(0.1);
+    }
+    expect(state.riverLevel).toBeCloseTo(0.5, 1);
+  });
+
+  it('forced riverLevel overrides the simulation', () => {
+    Object.assign(state, {
+      hour: 7, day: 0, season: 'spring', temperature: 12,
+      cloudCover: 0, wind: { speed: 2, direction: 0 }, rain: 0,
+      soilMoisture: 0.5, riverLevel: 0.5, playing: true,
+      forced: { season: null, temperature: null, cloudCover: null,
+        windSpeed: null, windDirection: null, rain: null, riverLevel: null },
+    });
+    state.forced.riverLevel = 1.7;
+    update(0.1);
+    expect(state.riverLevel).toBe(1.7);
+  });
 });
