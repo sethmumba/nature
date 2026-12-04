@@ -11,18 +11,30 @@ const DAYS_PER_SEASON = 5;
 const SECONDS_PER_DAY = 120;
 const HOURS_PER_SECOND = 24 / SECONDS_PER_DAY; // 0.2
 
-const SEASON_BASE_TEMP = { spring: 12, summer: 22, autumn: 10, winter: 2 };
-const TEMP_AMPLITUDE = 8; // daily swing, warmest around 14:00
+const SEASON_BASE_TEMP = { spring: 13, summer: 24, autumn: 11, winter: -4 };
+
+function seasonAmplitude(season) {
+  return season === 'winter' ? 4 : 7;
+}
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 
 // Temperature driven by season and hour of day.
-function seasonTemp(season, hour) {
+export function seasonTemp(season, hour) {
   const base = SEASON_BASE_TEMP[season] ?? SEASON_BASE_TEMP.spring;
-  const daily = TEMP_AMPLITUDE * Math.cos(((hour - 14) / 24) * Math.PI * 2);
+  const amp = seasonAmplitude(season);
+  const daily = amp * Math.cos(((hour - 14) / 24) * Math.PI * 2);
   return base + daily;
+}
+
+// Blend between two adjacent season temperature curves so season changes
+// are smooth rather than a sudden jump at the season boundary.
+export function lerpTemps(season, nextSeason, progress, hour) {
+  const a = seasonTemp(season, hour);
+  const b = seasonTemp(nextSeason, hour);
+  return a + (b - a) * progress;
 }
 
 export const state = {
@@ -75,7 +87,11 @@ export function update(dt) {
   }
 
   // ---- temperature (smooth with hour and season) ----
-  const computedTemp = seasonTemp(state.season, state.hour);
+  const nextSeason = SEASONS[(seasonIndex + 1) % SEASONS.length];
+  const seasonProgress = (state.day % DAYS_PER_SEASON) / DAYS_PER_SEASON;
+  const computedTemp = lerpTemps(
+    state.season, nextSeason, seasonProgress, state.hour);
+
   if (state.forced.temperature === null) {
     state.temperature = computedTemp;
   } else {

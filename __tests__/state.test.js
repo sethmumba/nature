@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { state, update } from '../state.js';
+import { seasonTemp, lerpTemps } from '../state.js';
 
 function reset() {
   Object.assign(state, {
@@ -12,7 +13,6 @@ function reset() {
       windSpeed: null, windDirection: null, rain: null, riverLevel: null },
   });
 }
-
 describe('world state', () => {
   it('keeps all numbers finite over many days', () => {
     reset();
@@ -132,5 +132,45 @@ describe('world state', () => {
     state.forced.riverLevel = 1.7;
     update(0.1);
     expect(state.riverLevel).toBe(1.7);
+  });
+
+  it('season base temperatures and daily swing', () => {
+    reset();
+
+    // Base temperature is the daily mean; midday (14:00) peaks at base + amp.
+    expect(seasonTemp('spring', 14)).toBeCloseTo(13 + 7, 1);
+    state.season = 'summer';
+    expect(seasonTemp('summer', 14)).toBeCloseTo(24 + 7, 1);
+    state.season = 'autumn';
+    expect(seasonTemp('autumn', 14)).toBeCloseTo(11 + 7, 1);
+    state.season = 'winter';
+    expect(seasonTemp('winter', 14)).toBeCloseTo(-4 + 4, 1);
+
+    // Winter swing is 4, others are 7 (peak-to-trough across the day).
+    const winterDay = seasonTemp('winter', 14) - seasonTemp('winter', 2);
+    const springDay = seasonTemp('spring', 14) - seasonTemp('spring', 2);
+    expect(winterDay).toBeCloseTo(8, 1);
+    expect(springDay).toBeCloseTo(14, 1);
+  });
+
+  it('season changes blend smoothly across the boundary', () => {
+    reset();
+
+    // Day 0 -> spring fully.
+    state.day = 0;
+    state.season = 'spring';
+    const startSpring = lerpTemps('spring', 'summer', 0, 12);
+
+    // Day 5 -> summer fully.
+    state.day = 5;
+    state.season = 'summer';
+    const startSummer = lerpTemps('summer', 'autumn', 0, 12);
+
+    // Day 2.5 -> halfway between spring and summer.
+    state.day = 2.5;
+    state.season = 'spring';
+    const mid = lerpTemps('spring', 'summer', 0.5, 12);
+
+    expect(mid).toBeCloseTo((startSpring + startSummer) / 2, 1);
   });
 });
