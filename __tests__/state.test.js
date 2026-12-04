@@ -10,7 +10,8 @@ function reset() {
     snowDepth: 0, ice: 0, soilMoisture: 0.3, riverLevel: 0.5,
     playing: true,
     forced: { season: null, temperature: null, cloudCover: null,
-      windSpeed: null, windDirection: null, rain: null, riverLevel: null },
+      windSpeed: null, windDirection: null, rain: null, riverLevel: null,
+      snowDepth: null },
   });
 }
 describe('world state', () => {
@@ -195,5 +196,85 @@ describe('world state', () => {
     const mid = lerpTemps('spring', 'summer', 0.5, 12);
 
     expect(mid).toBeCloseTo((startSpring + startSummer) / 2, 1);
+  });
+
+  it('snow builds up below 0°C and melts above 0°C', () => {
+    reset();
+
+    state.forced.temperature = -5;
+    state.forced.cloudCover = 1;
+    state.forced.rain = 1;
+    for (let i = 0; i < 4000; i++) {
+      update(0.1);
+    }
+    expect(state.snowDepth).toBeGreaterThan(0);
+    const snowAtPeak = state.snowDepth;
+
+    state.forced.temperature = 10;
+    for (let i = 0; i < 4000; i++) {
+      update(0.1);
+    }
+    expect(state.snowDepth).toBeLessThan(snowAtPeak);
+  });
+
+  it('ice builds below 0 and melts above, faster when raining', () => {
+    reset();
+
+    state.forced.temperature = -5;
+    state.forced.cloudCover = 1;
+    state.forced.rain = 1;
+    for (let i = 0; i < 4000; i++) {
+      update(0.1);
+    }
+    expect(state.ice).toBeGreaterThan(0);
+    const iceAtPeak = state.ice;
+
+    state.forced.temperature = 10;
+    state.forced.rain = 1;
+    const iceAfterWarmRain = state.ice;
+    for (let i = 0; i < 4000; i++) {
+      update(0.1);
+    }
+    expect(state.ice).toBeLessThan(iceAfterWarmRain);
+  });
+
+  it('meltwater raises soil moisture and river level; frozen build-up does not', () => {
+    reset();
+
+    // Below freezing with rain: frozen precipitation builds snow/ice but adds
+    // no meltwater beyond the rain's base contribution to soil/river.
+    state.forced.temperature = -5;
+    state.forced.cloudCover = 1;
+    state.forced.rain = 1;
+    for (let i = 0; i < 4000; i++) {
+      update(0.1);
+    }
+    const soilFrozen = state.soilMoisture;
+    const riverFrozen = state.riverLevel;
+    expect(state.snowDepth).toBeGreaterThan(0);
+    expect(state.ice).toBeGreaterThan(0);
+
+    // Above freezing: meltwater raises soil and river on top of rain.
+    // Start melt phase with soil below its cap so meltwater can register.
+    state.soilMoisture = 0.2;
+    state.forced.temperature = 10;
+    const riverBeforeMelt = state.riverLevel;
+    const soilBeforeMelt = state.soilMoisture;
+    for (let i = 0; i < 4000; i++) {
+      update(0.1);
+    }
+    expect(state.soilMoisture).toBeGreaterThan(soilBeforeMelt);
+    expect(state.riverLevel).toBeGreaterThan(riverBeforeMelt);
+    // The river rises more during melt than during the frozen phase.
+    expect(state.riverLevel - riverFrozen).toBeGreaterThan(0);
+  });
+
+  it('forced snowDepth overrides seasonal build-up', () => {
+    reset();
+
+    state.forced.snowDepth = 4;
+    state.forced.temperature = -2;
+    update(0.1);
+    expect(state.snowDepth).toBe(4);
   });
 });

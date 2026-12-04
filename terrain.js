@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ImprovedNoise } from 'three/examples/jsm/math/ImprovedNoise.js';
+import { applyWhite } from './whiten.js';
 
 const noise = new ImprovedNoise();
 const { smoothstep, lerp } = THREE.MathUtils;
@@ -66,5 +67,6 @@ export function createTerrain() {
   const mesh = new THREE.Mesh(geo,
     new THREE.MeshStandardMaterial({ vertexColors: true }));
   mesh.receiveShadow = true;
+  applyWhite(mesh, { slope: true });
   return mesh;
 }

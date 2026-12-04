@@ -78,6 +78,7 @@
       <div class="row"><span class="label">wind speed</span><span class="value" id="d-wind">0</span></div>
       <div class="row"><span class="label">soilMoisture</span><span class="value" id="d-soil">0</span></div>
       <div class="row"><span class="label">riverLevel</span><span class="value" id="d-river">0</span></div>
+      <div class="row"><span class="label">snowDepth</span><span class="value" id="d-snowDepth">0</span></div>
       <div class="row" style="margin-top:8px;">
         <label style="font-size:11px;color:#b9c6d0;">force season</label>
         <select id="forceSeason" style="font-size:11px;padding:2px;border-radius:4px;">
@@ -104,6 +105,10 @@
       <div class="row" style="margin-top:4px;">
         <label style="font-size:11px;color:#b9c6d0;">riverLevel</label>
         <input type="range" id="forceRiver" min="0" max="2" step="0.1" />
+      </div>
+      <div class="row" style="margin-top:4px;">
+        <label style="font-size:11px;color:#b9c6d0;">snowDepth</label>
+        <input type="range" id="forceSnowDepth" min="0" max="5" step="0.1" />
       </div>
       <div class="row">
         <button id="debugAuto" class="auto">auto</button>

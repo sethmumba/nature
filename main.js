@@ -68,6 +68,7 @@ const sliders = {
   forceWind: 'windSpeed',
   forceRain: 'rain',
   forceRiver: 'riverLevel',
+  forceSnowDepth: 'snowDepth',
 };
 for (const [id, key] of Object.entries(sliders)) {
   el(id).addEventListener('input', (e) => {
@@ -117,6 +118,7 @@ function updateUI() {
   el('d-wind').textContent = state.wind.speed.toFixed(1);
   el('d-soil').textContent = state.soilMoisture.toFixed(2);
   el('d-river').textContent = state.riverLevel.toFixed(2);
+  el('d-snowDepth').textContent = state.snowDepth.toFixed(2);
 }
 
 const clock = new THREE.Clock();

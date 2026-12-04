@@ -61,6 +61,7 @@ export const state = {
     windDirection: null,
     rain: null,
     riverLevel: null,
+    snowDepth: null,
   },
 };
 
@@ -155,8 +156,35 @@ export function update(dt) {
   }
   state.riverLevel = clamp(state.riverLevel, 0, 2);
 
-  // snowDepth and ice are held at their defaults here; seasonal build-up/melt
-  // happens in step 6. They stay bounded regardless.
+  // ---- snow depth & ice ----
+  // Below 0°C: snow and ice build up from precipitation. Above 0°C both melt,
+  // faster when warmer or raining. Meltwater raises soil moisture and river
+  // level. Frozen build-up (snow/ice) does not raise soil or river.
+  const freezing = state.temperature <= 0;
+  const precip = clamp(state.rain, 0, 1);
+
+  let snowMelt = 0;
+  let iceMelt = 0;
+  if (freezing && precip > 0) {
+    state.snowDepth += precip * 0.015 * dt;
+    state.ice += precip * 0.008 * dt;
+  } else if (!freezing) {
+    const meltRate = (Math.max(0, state.temperature) * 0.02 + precip * 0.03) * dt;
+    snowMelt = Math.min(state.snowDepth, meltRate);
+    iceMelt = Math.min(state.ice, meltRate * 0.4);
+    state.snowDepth -= snowMelt;
+    state.ice -= iceMelt;
+    state.soilMoisture += snowMelt * 0.5 + iceMelt * 0.25;
+    state.riverLevel += snowMelt * 0.3 + iceMelt * 0.15;
+  }
+
+  state.soilMoisture = clamp(state.soilMoisture, 0, 1);
+  state.riverLevel = clamp(state.riverLevel, 0, 2);
   state.snowDepth = clamp(state.snowDepth, 0, 5);
   state.ice = clamp(state.ice, 0, 5);
+
+  // Forced snowDepth overrides seasonal build-up/melt.
+  if (state.forced.snowDepth != null) {
+    state.snowDepth = clamp(state.forced.snowDepth, 0, 5);
+  }
 }

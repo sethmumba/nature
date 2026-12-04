@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { riverX } from './terrain.js';
 import { state } from './state.js';
+import { applyWhite } from './whiten.js';
 
 function createNormalMap() {
   const size = 128;
@@ -63,6 +64,10 @@ export function createWater() {
   const swamp = new THREE.Mesh(swampGeo, swampMat);
   swamp.position.set(34, 0, -40);
 
+  // Pale the water and stop the flow as ice builds; thaw reverses it.
+  applyWhite(river, { slope: false });
+  applyWhite(swamp, { slope: false });
+
   const group = new THREE.Group();
   group.add(river, swamp);
 
@@ -73,8 +78,12 @@ export function createWater() {
     update(dt) {
       const level = Number.isFinite(state.riverLevel) ? state.riverLevel : 0.5;
       group.position.y = -2.4 + level;
-      normalMap.offset.y += (0.12 + state.wind.speed * 0.018) * dt;
-      riverMat.normalScale.setScalar(0.5 + state.wind.speed * 0.04);
+      // Ice thickens => water paler and slower; thaw reverses.
+      const ice = smoothstep(0, 3, state.ice);
+      river.userData.whiteUniform.value = ice;
+      swamp.userData.whiteUniform.value = ice;
+      normalMap.offset.y += (0.12 + state.wind.speed * 0.018) * (1 - ice * 0.9) * dt;
+      riverMat.normalScale.setScalar((0.5 + state.wind.speed * 0.04) * (1 - ice * 0.9));
     },
   };
 }
