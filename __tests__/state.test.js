@@ -153,6 +153,29 @@ describe('world state', () => {
     expect(springDay).toBeCloseTo(14, 1);
   });
 
+  it('forced season uses that season\'s own temperature, not a blend', () => {
+    reset();
+
+    // Midday in late spring would normally blend toward summer (warmer).
+    state.day = 4; // near end of spring, progress ~0.8 toward summer
+    state.season = 'spring';
+    const blended = lerpTemps('spring', 'summer', 0.8, 14);
+
+    // Force winter: it should be winter's own temperature, not spring->summer blend.
+    state.forced.season = 'winter';
+    state.forced.temperature = null;
+    for (let i = 0; i < 100; i++) {
+      update(0.1);
+    }
+    expect(state.temperature).toBeCloseTo(seasonTemp('winter', state.hour), 1);
+    expect(state.temperature).not.toBeCloseTo(blended, 1);
+
+    // Forcing temperature directly still overrides everything.
+    state.forced.temperature = 99;
+    update(0.1);
+    expect(state.temperature).toBe(99);
+  });
+
   it('season changes blend smoothly across the boundary', () => {
     reset();
 

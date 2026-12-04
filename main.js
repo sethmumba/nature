@@ -38,7 +38,7 @@ const veg = createVegetation(scene);
 console.log('vegetation counts:', veg.counts);
 
 const clouds = createClouds(scene);
-const precipitation = createPrecipitation(scene);
+const precipitation = createPrecipitation(scene, camera);
 
 const el = (id) => document.getElementById(id);
 

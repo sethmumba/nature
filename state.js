@@ -87,15 +87,17 @@ export function update(dt) {
   }
 
   // ---- temperature (smooth with hour and season) ----
-  const nextSeason = SEASONS[(seasonIndex + 1) % SEASONS.length];
-  const seasonProgress = (state.day % DAYS_PER_SEASON) / DAYS_PER_SEASON;
-  const computedTemp = lerpTemps(
-    state.season, nextSeason, seasonProgress, state.hour);
-
-  if (state.forced.temperature === null) {
-    state.temperature = computedTemp;
-  } else {
+  // A forced season uses that season's own temperature curve, not a blend
+  // toward the next calendar season. A forced temperature overrides everything.
+  if (state.forced.temperature !== null) {
     state.temperature = state.forced.temperature;
+  } else if (state.forced.season !== null) {
+    state.temperature = seasonTemp(state.forced.season, state.hour);
+  } else {
+    const nextSeason = SEASONS[(seasonIndex + 1) % SEASONS.length];
+    const seasonProgress = (state.day % DAYS_PER_SEASON) / DAYS_PER_SEASON;
+    state.temperature = lerpTemps(
+      state.season, nextSeason, seasonProgress, state.hour);
   }
 
   // ---- cloud cover: picks a new target every 20-50 seconds, range 0 to 1 ----

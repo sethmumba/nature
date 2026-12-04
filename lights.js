@@ -111,10 +111,12 @@ export function updateLights(hour, camera, { hemi, dir, moon, stars }, cloudCove
     .set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el))
     .multiplyScalar(800)
     .add(camera.position);
-  data.disc.material.opacity = night;
+  // Cloud cover dims the moon and stars: they fade out as clouds thicken.
+  const moonFade = night * (1 - cloudCover * 0.85);
+  data.disc.material.opacity = moonFade;
   data.light.position.set(Math.sin(az + 0.9), 0.8, Math.cos(az + 0.9)).multiplyScalar(180);
-  data.light.intensity = 2 * night;
+  data.light.intensity = 2 * moonFade;
 
   stars.position.copy(camera.position);
-  stars.material.opacity = night;
+  stars.material.opacity = moonFade;
 }
