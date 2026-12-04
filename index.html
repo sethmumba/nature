@@ -33,6 +33,30 @@
     input[type=range] { width: 140px; }
     button { background: #3a4a5a; color: #fff; border: 1px solid rgba(255,255,255,0.35); border-radius: 8px; padding: 2px 10px; font-size: 12px; cursor: pointer; }
     button:hover { background: #4a5f70; }
+
+    /* Debug panel */
+    #debug {
+      background: rgba(0,0,0,0.55);
+      border: 1px solid rgba(255,255,255,0.3);
+      border-radius: 10px;
+      padding: 10px;
+      margin-top: 8px;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+    #debug summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: #ffd166;
+      outline: none;
+      list-style: none;
+    }
+    #debug summary::-webkit-details-marker { filter: invert(1); }
+    #debug .row { margin-top: 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    #debug .label { width: 95px; color: #b9c6d0; }
+    #debug .value { width: 55px; color: #eef2f5; font-family: ui-monospace, monospace; }
+    #debug button.auto { background: #2f5d5d; }
+    #debug button.auto:hover { background: #3f7d7d; }
   </style>
 </head>
 <body>
@@ -42,6 +66,45 @@
       <input type="range" id="timeSlider" min="0" max="24" step="0.1" value="7" />
       <button id="playPause">Pause</button>
     </div>
+
+    <details id="debug" open>
+      <summary>Debug</summary>
+      <div class="row"><span class="label">hour</span><span class="value" id="d-hour">--:--</span></div>
+      <div class="row"><span class="label">day</span><span class="value" id="d-day">0</span></div>
+      <div class="row"><span class="label">season</span><span class="value" id="d-season">spring</span></div>
+      <div class="row"><span class="label">temperature</span><span class="value" id="d-temp">0</span></div>
+      <div class="row"><span class="label">cloudCover</span><span class="value" id="d-cloud">0</span></div>
+      <div class="row"><span class="label">rain</span><span class="value" id="d-rain">0</span></div>
+      <div class="row"><span class="label">wind speed</span><span class="value" id="d-wind">0</span></div>
+      <div class="row"><span class="label">soilMoisture</span><span class="value" id="d-soil">0</span></div>
+      <div class="row"><span class="label">riverLevel</span><span class="value" id="d-river">0</span></div>
+      <div class="row" style="margin-top:8px;">
+        <label style="font-size:11px;color:#b9c6d0;">force season</label>
+        <select id="forceSeason" style="font-size:11px;padding:2px;border-radius:4px;">
+          <option value="">auto</option>
+          <option>spring</option><option>summer</option><option>autumn</option><option>winter</option>
+        </select>
+      </div>
+      <div class="row" style="margin-top:4px;">
+        <label style="font-size:11px;color:#b9c6d0;">temperature °C</label>
+        <input type="range" id="forceTemp" min="-10" max="40" step="1" />
+      </div>
+      <div class="row" style="margin-top:4px;">
+        <label style="font-size:11px;color:#b9c6d0;">cloudCover</label>
+        <input type="range" id="forceCloud" min="0" max="1" step="0.1" />
+      </div>
+      <div class="row" style="margin-top:4px;">
+        <label style="font-size:11px;color:#b9c6d0;">wind speed</label>
+        <input type="range" id="forceWind" min="0" max="20" step="1" />
+      </div>
+      <div class="row" style="margin-top:4px;">
+        <label style="font-size:11px;color:#b9c6d0;">rain</label>
+        <input type="range" id="forceRain" min="0" max="1" step="0.1" />
+      </div>
+      <div class="row">
+        <button id="debugAuto" class="auto">auto</button>
+      </div>
+    </details>
   </div>
   <script type="module" src="/main.js"></script>
 </body>

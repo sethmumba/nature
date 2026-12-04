@@ -1,0 +1,130 @@
+// World state — single source of truth. Pure logic, no Three.js.
+//
+// Values: hour, day, season, temperature, cloudCover, wind (speed, direction),
+// rain, snowDepth, ice, soilMoisture, riverLevel. Every value has a default.
+//
+// One day = 2 minutes (120s) => 0.2 hours per real second.
+// 5 days per season. Starts on a spring morning at 07:00.
+
+const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
+const DAYS_PER_SEASON = 5;
+const SECONDS_PER_DAY = 120;
+const HOURS_PER_SECOND = 24 / SECONDS_PER_DAY; // 0.2
+
+const SEASON_BASE_TEMP = { spring: 12, summer: 22, autumn: 10, winter: 2 };
+const TEMP_AMPLITUDE = 8; // daily swing, warmest around 14:00
+
+function clamp(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
+
+// Temperature driven by season and hour of day.
+function seasonTemp(season, hour) {
+  const base = SEASON_BASE_TEMP[season] ?? SEASON_BASE_TEMP.spring;
+  const daily = TEMP_AMPLITUDE * Math.cos(((hour - 14) / 24) * Math.PI * 2);
+  return base + daily;
+}
+
+export const state = {
+  hour: 7,            // start at 07:00
+  day: 0,             // whole days elapsed
+  season: 'spring',
+  temperature: 12,
+  cloudCover: 0,
+  wind: { speed: 2, direction: 0 },
+  rain: 0,
+  snowDepth: 0,
+  ice: 0,
+  soilMoisture: 0.3,
+  riverLevel: 0.5,
+  playing: true,
+  // Forced overrides (null = let the simulation compute it).
+  forced: {
+    season: null,
+    temperature: null,
+    cloudCover: null,
+    windSpeed: null,
+    windDirection: null,
+    rain: null,
+  },
+};
+
+export function update(dt) {
+  // Clamp delta time so a paused/tabbed-away tab can't spike the clock.
+  if (!Number.isFinite(dt) || dt < 0) dt = 0;
+  dt = clamp(dt, 0, 0.1);
+
+  // ---- clock ----
+  if (state.playing) {
+    let h = state.hour + HOURS_PER_SECOND * dt;
+    const daysPassed = Math.floor(h / 24);
+    state.hour = h % 24;
+    state.day += daysPassed;
+  }
+
+  // ---- season ----
+  const seasonIndex = Math.floor(state.day / DAYS_PER_SEASON) % SEASONS.length;
+  const computedSeason = SEASONS[seasonIndex];
+  if (state.forced.season === null) {
+    state.season = computedSeason;
+  } else {
+    state.season = state.forced.season;
+  }
+
+  // ---- temperature (smooth with hour and season) ----
+  const computedTemp = seasonTemp(state.season, state.hour);
+  if (state.forced.temperature === null) {
+    state.temperature = computedTemp;
+  } else {
+    state.temperature = state.forced.temperature;
+  }
+
+  // ---- cloud cover drifts gradually ----
+  if (state.forced.cloudCover === null) {
+    const target = 0.3;
+    state.cloudCover += (target - state.cloudCover) * 0.05 * dt
+      + (Math.random() - 0.5) * 0.02 * dt;
+    state.cloudCover = clamp(state.cloudCover, 0, 1);
+  } else {
+    state.cloudCover = clamp(state.forced.cloudCover, 0, 1);
+  }
+
+  // ---- rain only when cloudy ----
+  const rainTarget = state.cloudCover > 0 ? state.cloudCover * 0.7 : 0;
+  if (state.forced.rain === null) {
+    state.rain += (rainTarget - state.rain) * 0.1 * dt;
+    if (state.cloudCover <= 0) state.rain = 0;
+    state.rain = clamp(state.rain, 0, 1);
+  } else {
+    state.rain = clamp(state.forced.rain, 0, 1);
+    if (state.cloudCover <= 0) state.rain = 0;
+  }
+
+  // ---- wind drifts gradually ----
+  if (state.forced.windSpeed === null) {
+    const targetSpeed = 3;
+    state.wind.speed += (targetSpeed - state.wind.speed) * 0.05 * dt
+      + (Math.random() - 0.5) * 0.05 * dt;
+    state.wind.speed = clamp(state.wind.speed, 0, 20);
+  } else {
+    state.wind.speed = clamp(state.forced.windSpeed, 0, 20);
+  }
+  if (state.forced.windDirection === null) {
+    state.wind.direction += (Math.random() - 0.5) * 0.1 * dt;
+    state.wind.direction = ((state.wind.direction % Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+  } else {
+    state.wind.direction = ((state.forced.windDirection % Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+  }
+
+  // ---- soil moisture & river level (rain raises them; dry heat lowers water) ----
+  const evaporation = Math.max(0, state.temperature - 15) * 0.0005 * dt;
+  state.soilMoisture += state.rain * 0.5 * dt - evaporation;
+  state.soilMoisture = clamp(state.soilMoisture, 0, 1);
+  state.riverLevel += (state.soilMoisture - 0.5) * 0.02 * dt;
+  state.riverLevel = clamp(state.riverLevel, 0, 2);
+
+  // snowDepth and ice are held at their defaults here; seasonal build-up/melt
+  // happens in step 6. They stay bounded regardless.
+  state.snowDepth = clamp(state.snowDepth, 0, 5);
+  state.ice = clamp(state.ice, 0, 5);
+}
