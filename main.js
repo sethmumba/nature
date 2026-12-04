@@ -93,6 +93,10 @@ function updateUI() {
 
 const clock = new THREE.Clock();
 
+// Gentle daily camera swing around the view target, initialised from the
+// starting hour so it never jumps on first frame.
+let lastSwing = Math.sin((state.hour / 24) * Math.PI * 2) * 0.2;
+
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.1);
@@ -102,6 +106,14 @@ function animate() {
   updateUI();
   updateLights(state.hour, camera, lights);
   updateSky(state.hour, sunPosition, camera);
+
+  // Camera swing: rotate the camera position around the target once per day.
+  const swing = Math.sin((state.hour / 24) * Math.PI * 2) * 0.2;
+  camera.position.sub(controls.target)
+    .applyAxisAngle(camera.up, swing - lastSwing)
+    .add(controls.target);
+  lastSwing = swing;
+
   controls.update();
   renderer.render(scene, camera);
 }
