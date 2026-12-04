@@ -31,6 +31,8 @@ export const state = {
   season: 'spring',
   temperature: 12,
   cloudCover: 0,
+  cloudTarget: 0.3,   // current drift target for cloud cover
+  cloudTimer: 20 + Math.random() * 30, // seconds until the next new target
   wind: { speed: 2, direction: 0 },
   rain: 0,
   snowDepth: 0,
@@ -80,25 +82,28 @@ export function update(dt) {
     state.temperature = state.forced.temperature;
   }
 
-  // ---- cloud cover drifts gradually ----
+  // ---- cloud cover: picks a new target every 20-50 seconds, range 0 to 1 ----
   if (state.forced.cloudCover === null) {
-    const target = 0.3;
-    state.cloudCover += (target - state.cloudCover) * 0.05 * dt
-      + (Math.random() - 0.5) * 0.02 * dt;
+    state.cloudTimer -= dt;
+    if (state.cloudTimer <= 0) {
+      state.cloudTarget = Math.random();
+      state.cloudTimer = 20 + Math.random() * 30;
+    }
+    state.cloudCover += (state.cloudTarget - state.cloudCover) * 0.05 * dt;
     state.cloudCover = clamp(state.cloudCover, 0, 1);
   } else {
     state.cloudCover = clamp(state.forced.cloudCover, 0, 1);
   }
 
-  // ---- rain only when cloudy ----
-  const rainTarget = state.cloudCover > 0 ? state.cloudCover * 0.7 : 0;
+  // ---- rain only when cloudCover > 0.6, otherwise 0 ----
+  const rainTarget = state.cloudCover > 0.6 ? state.cloudCover * 0.7 : 0;
   if (state.forced.rain === null) {
     state.rain += (rainTarget - state.rain) * 0.1 * dt;
-    if (state.cloudCover <= 0) state.rain = 0;
+    if (state.cloudCover <= 0.6) state.rain = 0;
     state.rain = clamp(state.rain, 0, 1);
   } else {
     state.rain = clamp(state.forced.rain, 0, 1);
-    if (state.cloudCover <= 0) state.rain = 0;
+    if (state.cloudCover <= 0.6) state.rain = 0;
   }
 
   // ---- wind drifts gradually ----
@@ -112,14 +117,16 @@ export function update(dt) {
   }
   if (state.forced.windDirection === null) {
     state.wind.direction += (Math.random() - 0.5) * 0.1 * dt;
-    state.wind.direction = ((state.wind.direction % Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+    state.wind.direction = ((state.wind.direction % (Math.PI * 2)) + (Math.PI * 2)) % (Math.PI * 2);
   } else {
-    state.wind.direction = ((state.forced.windDirection % Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+    state.wind.direction = ((state.forced.windDirection % (Math.PI * 2)) + (Math.PI * 2)) % (Math.PI * 2);
   }
 
-  // ---- soil moisture & river level (rain raises them; dry heat lowers water) ----
+  // ---- soil moisture & river level (rain raises them; dry weather lowers them) ----
   const evaporation = Math.max(0, state.temperature - 15) * 0.0005 * dt;
-  state.soilMoisture += state.rain * 0.5 * dt - evaporation;
+  // Dry weather drains soil slowly so it doesn't stick at 1 after rain stops.
+  const dryDrain = state.rain > 0 ? 0 : 0.0001 * dt;
+  state.soilMoisture += state.rain * 0.5 * dt - evaporation - dryDrain;
   state.soilMoisture = clamp(state.soilMoisture, 0, 1);
 
   // River rises when soil is moist, dries toward 0.5 when dry, settles around 0.5.
