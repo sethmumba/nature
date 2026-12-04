@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
-import { sunPosition, createLights } from './lights.js';
+import { time } from './time.js';
+import { sunPosition, createLights, updateLights } from './lights.js';
 import { createTerrain } from './terrain.js';
 import { createCamera } from './camera.js';
 
@@ -22,11 +23,44 @@ sky.material.uniforms['sunPosition'].value.copy(sunPosition);
 scene.add(sky);
 
 scene.add(createTerrain());
-const { hemi, dir } = createLights();
-scene.add(hemi, dir);
+const lights = createLights();
+scene.add(lights.hemi, lights.dir, lights.moon);
+
+// UI
+const clockEl = document.getElementById('clock');
+const sliderEl = document.getElementById('timeSlider');
+const playBtn = document.getElementById('playPause');
+
+function updateUI() {
+  clockEl.textContent = time.format();
+  sliderEl.value = time.hour.toFixed(1);
+  playBtn.textContent = time.playing ? 'Pause' : 'Play';
+}
+
+sliderEl.addEventListener('input', () => {
+  time.hour = parseFloat(sliderEl.value);
+  time.playing = false;
+  updateUI();
+});
+
+playBtn.addEventListener('click', () => {
+  time.playing = !time.playing;
+  updateUI();
+});
+
+updateUI();
+
+const clock = new THREE.Clock();
 
 function animate() {
   requestAnimationFrame(animate);
+
+  const dt = Math.min(clock.getDelta(), 0.1);
+  time.update(dt);
+
+  updateLights(time.hour, lights);
+  sky.material.uniforms['sunPosition'].value.copy(sunPosition);
+
   controls.update();
   renderer.render(scene, camera);
 }

@@ -45,8 +45,8 @@ export function createTerrain() {
     } else if (h < 1) {
       const t = smoothstep(-2, 1, h);
       c.setHex(0x5a4433).lerp(c.setHex(0x6aa84f), t);
-    } else if (h > 14) {
-      const t = smoothstep(14, 26, h);
+    } else if (h > 24) {
+      const t = smoothstep(24, 30, h);
       c.setHex(0x6aa84f).lerp(c.setHex(0x7a7266), t);
     } else {
       c.setHex(0x6aa84f);
