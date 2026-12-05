@@ -41,7 +41,7 @@ const hash = (n) => {
 // Procedural Skin, Osteoderm & Membrane Textures
 // ---------------------------------------------------------------------------
 function createSkinTextures() {
-  const size = 512;
+  const size = 1024;
   const cCanvas = document.createElement('canvas');
   cCanvas.width = size;
   cCanvas.height = size;
@@ -58,7 +58,7 @@ function createSkinTextures() {
   bCtx.fillRect(0, 0, size, size);
 
   // Fine pebble scales + larger osteoderm tubercles + skin creases
-  const grid = 36;
+  const grid = 64;
   const step = size / grid;
   for (let y = -1; y <= grid; y++) {
     const shift = (Math.abs(y) % 2) * step * 0.5;
@@ -143,6 +143,7 @@ function createSkinTextures() {
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   map.repeat.set(6, 4);
   map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
 
   const bumpMap = new THREE.CanvasTexture(bCanvas);
   bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
@@ -185,7 +186,7 @@ const matSolid = new THREE.MeshStandardMaterial({
   vertexColors: true,
   map: skinMap,
   bumpMap: skinBump,
-  bumpScale: 0.095,
+  bumpScale: 0.12,
   roughness: 0.91,
   metalness: 0.01,
 });
@@ -207,6 +208,9 @@ const matPupil = new THREE.MeshStandardMaterial({
   roughness: 0.1,
 });
 
+const matLid = new THREE.MeshStandardMaterial({ color: 0x3d3326, roughness: 0.9 });
+const matGlint = new THREE.MeshBasicMaterial({ color: 0xfff6e0 });
+
 const matWing = new THREE.MeshStandardMaterial({
   vertexColors: true,
   map: membraneTex,
@@ -224,7 +228,49 @@ const matWing = new THREE.MeshStandardMaterial({
 // ---------------------------------------------------------------------------
 const SANDY = new THREE.Color(0xd8caa8);
 
-function buildLoftedMesh(stations, radialSegs = 20, colorOpt = {}) {
+// Catmull-Rom resampling of the cross-section stations for rounded silhouettes.
+function refineStations(src, sub = 4) {
+  const out = [];
+  const keys = ['x', 'y', 'z', 'ry', 'rz', 'ridge', 'bellyFlat'];
+  const get = (i, k) => {
+    const st = src[clamp(i, 0, src.length - 1)];
+    if (k === 'rz') return st.rz ?? st.ry;
+    return st[k] ?? (k === 'bellyFlat' ? 0.15 : 0);
+  };
+  for (let i = 0; i < src.length - 1; i++) {
+    for (let n = 0; n < sub; n++) {
+      const t = n / sub;
+      const o = {};
+      for (const k of keys) {
+        const p0 = get(i - 1, k), p1 = get(i, k), p2 = get(i + 1, k), p3 = get(i + 2, k);
+        o[k] = 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t +
+          (3 * p1 - p0 - 3 * p2 + p3) * t * t * t);
+      }
+      o.ry = Math.max(0.008, o.ry);
+      o.rz = Math.max(0.008, o.rz);
+      out.push(o);
+    }
+  }
+  const last = src.length - 1;
+  out.push(Object.fromEntries(keys.map((k) => [k, get(last, k)])));
+  return out;
+}
+
+// Average normals across the UV seam so no crease shows along the back.
+function weldSeam(geo, rings, cols) {
+  const n = geo.attributes.normal;
+  for (let i = 0; i < rings; i++) {
+    const a = i * cols, b = a + cols - 1;
+    const x = n.getX(a) + n.getX(b), y = n.getY(a) + n.getY(b), z = n.getZ(a) + n.getZ(b);
+    const l = Math.hypot(x, y, z) || 1;
+    n.setXYZ(a, x / l, y / l, z / l);
+    n.setXYZ(b, x / l, y / l, z / l);
+  }
+}
+
+function buildLoftedMesh(rawStations, segs = 20, colorOpt = {}) {
+  const stations = refineStations(rawStations);
+  const radialSegs = Math.round(segs * 1.6);
   const {
     top = 0x6b7c54,
     belly = null,
@@ -296,9 +342,14 @@ function buildLoftedMesh(stations, radialSegs = 20, colorOpt = {}) {
       const flankBulge = 1 + 0.08 * Math.sin(theta * 2) * (cosT < 0 ? 1 : 0);
       const localRight = sinT * st.rz * flankBulge;
 
-      const vx = st.x + up.x * localUp + right.x * localRight;
-      const vy = st.y + up.y * localUp + right.y * localRight;
-      const vz = st.z + up.z * localUp + right.z * localRight;
+      // Skin folds and muscle relief, scaled to the thickness of the body part.
+      const a = arcLen[i];
+      const fold = Math.sin(a * 11 + Math.sin(theta * 3) * 1.7) * 0.012 * smooth(-0.2, -0.9, cosT);
+      const muscle = Math.sin(a * 3.7 + cosT * 4) * Math.sin(a * 1.9 - Math.abs(sinT) * 5) * 0.028;
+      const relief = 1 + fold + muscle * Math.abs(sinT);
+      const vx = st.x + (up.x * localUp + right.x * localRight) * relief;
+      const vy = st.y + (up.y * localUp + right.y * localRight) * relief;
+      const vz = st.z + (up.z * localUp + right.z * localRight) * relief;
 
       positions.push(vx, vy, vz);
       uvs.push(uCoord, vFrac * 2.0);
@@ -307,7 +358,10 @@ function buildLoftedMesh(stations, radialSegs = 20, colorOpt = {}) {
       const dorsalBlend = smooth(-0.45, 0.55, cosT);
       tmpColor.copy(cBelly).lerp(cTop, dorsalBlend);
 
-      let k = 1 + (hash(i * 31.7 + j * 13.1) - 0.5) * 2 * speckle;
+      const jw = j % radialSegs;
+      let k = 1 + (hash(i * 31.7 + jw * 13.1) - 0.5) * 2 * speckle;
+      // Large irregular pigment blotches over the back and flanks.
+      k *= 1 + Math.sin(st.x * 4.3 + Math.sin(theta * 5) * 2) * Math.sin(st.x * 2.1 + cosT * 7) * 0.11 * dorsalBlend;
       if (stripe > 0 && cosT > -0.1) {
         const band = Math.max(0, Math.sin(arcLen[i] * stripeFreq + Math.abs(sinT) * 0.7));
         k *= 1 - stripe * smooth(-0.1, 0.7, cosT) * Math.pow(band, 1.5);
@@ -360,6 +414,7 @@ function buildLoftedMesh(stations, radialSegs = 20, colorOpt = {}) {
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.setIndex(indices);
   geo.computeVertexNormals();
+  weldSeam(geo, ringCount, cols);
   return geo;
 }
 
@@ -379,6 +434,7 @@ function buildArticulatedLimb(cfg) {
     skinColor,
     clawColor = 0xd8ceb8,
     isHind = true,
+    metaLen = 0,
   } = cfg;
 
   const hipPivot = new THREE.Group();
@@ -421,10 +477,33 @@ function buildArticulatedLimb(cfg) {
   lowerMesh.receiveShadow = true;
   kneePivot.add(lowerMesh);
 
-  // Ankle & Foot
+  // Ankle & Foot (digitigrade animals get a raised metatarsus segment)
+  let metaPivot = null;
   const anklePivot = new THREE.Group();
-  anklePivot.position.set(0, -lowerLen, 0);
-  kneePivot.add(anklePivot);
+  if (metaLen > 0) {
+    metaPivot = new THREE.Group();
+    metaPivot.position.set(0, -lowerLen, 0);
+    kneePivot.add(metaPivot);
+    const meta = new THREE.Mesh(
+      buildLoftedMesh(
+        [
+          { x: 0, y: rAnkle * 0.4, z: 0, ry: rAnkle * 0.8, rz: rAnkle * 0.8, bellyFlat: 0 },
+          { x: 0, y: -metaLen * 0.5, z: 0, ry: rAnkle * 0.78, rz: rAnkle * 0.82, bellyFlat: 0 },
+          { x: 0, y: -metaLen, z: 0, ry: rAnkle, rz: rAnkle * 1.1, bellyFlat: 0 },
+        ],
+        12,
+        { top: skinColor, stripe: 0.08 }
+      ),
+      matSolid
+    );
+    meta.castShadow = true;
+    metaPivot.add(meta);
+    anklePivot.position.set(0, -metaLen, 0);
+    metaPivot.add(anklePivot);
+  } else {
+    anklePivot.position.set(0, -lowerLen, 0);
+    kneePivot.add(anklePivot);
+  }
 
   const footGeos = [];
   const padGeo = buildLoftedMesh(
@@ -479,7 +558,7 @@ function buildArticulatedLimb(cfg) {
     anklePivot.add(clawMesh);
   }
 
-  return { hipPivot, kneePivot, anklePivot };
+  return { hipPivot, kneePivot, metaPivot, anklePivot, upperLen, lowerLen, metaLen, rAnkle };
 }
 
 function paintGeo(geo, top, belly) {
@@ -513,8 +592,12 @@ function makeEyePair(x, y, z, radius = 0.085, irisColor = 0xd99b26) {
     const pupil = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.52, 8, 8), matPupil);
     pupil.scale.set(0.7, 1.15, 0.55);
     pupil.position.set(x + radius * 0.15, y, s * (z + radius * 0.68));
-    g.add(eye, pupil);
-    g.userData.blinkMeshes.push(eye, pupil);
+    const lid = new THREE.Mesh(new THREE.TorusGeometry(radius * 1.08, radius * 0.34, 8, 18), matLid);
+    lid.position.set(x, y, s * (z + radius * 0.3));
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.12, 6, 6), matGlint);
+    glint.position.set(x + radius * 0.35, y + radius * 0.35, s * (z + radius * 0.98));
+    g.add(eye, pupil, lid, glint);
+    g.userData.blinkMeshes.push(eye, pupil, glint);
   }
   return g;
 }
@@ -530,57 +613,153 @@ function animateEyePair(pair, t, seed = 0, alert = 0) {
 }
 
 // ---------------------------------------------------------------------------
-// Dynamic Spine / Neck / Tail Deformer
-// Smoothly bends a continuous lofted mesh along a curve without creating seams.
+// Spine / Neck / Tail Deformer
+// Bends the centreline segment by segment (so length is preserved) and carries
+// each cross-section with it. Returns the tip transform for attaching a head.
 // ---------------------------------------------------------------------------
-function createSpineDeformer(mesh, startX, endX) {
+function createSpineDeformer(mesh, length, centreY) {
   const geo = mesh.geometry;
   const posAttr = geo.attributes.position;
-  const basePos = new Float32Array(posAttr.array);
-  const span = endX - startX;
+  const base = new Float32Array(posAttr.array);
+  const N = 24;
+  const pts = Array.from({ length: N + 1 }, () => new THREE.Vector3());
+  const rots = Array.from({ length: N + 1 }, () => new THREE.Quaternion());
+  const euler = new THREE.Euler();
+  const v = new THREE.Vector3();
+  const p = new THREE.Vector3();
+  const q = new THREE.Quaternion();
+  const tip = { position: pts[N], quaternion: rots[N] };
 
-  return function deform(bendPitchFn, bendYawFn) {
-    const arr = posAttr.array;
-    const count = posAttr.count;
-    for (let i = 0; i < count; i++) {
-      const bx = basePos[i * 3];
-      const by = basePos[i * 3 + 1];
-      const bz = basePos[i * 3 + 2];
-
-      const t = clamp((bx - startX) / span, 0, 1);
-      if (t <= 0.0001) {
-        arr[i * 3] = bx;
-        arr[i * 3 + 1] = by;
-        arr[i * 3 + 2] = bz;
-        continue;
+  return function deform(pitchFn, yawFn) {
+    pts[0].set(0, centreY(0), 0);
+    for (let i = 0; i <= N; i++) {
+      const u = i / N;
+      euler.set(0, -yawFn(u), pitchFn(u), 'YZX');
+      rots[i].setFromEuler(euler);
+      if (i > 0) {
+        const um = (i - 0.5) / N;
+        euler.set(0, -yawFn(um), pitchFn(um), 'YZX');
+        v.set(length / N, centreY(u) - centreY((i - 1) / N), 0).applyEuler(euler);
+        pts[i].copy(pts[i - 1]).add(v);
       }
-
-      const pitch = bendPitchFn(t);
-      const yaw = bendYawFn(t);
-
-      // Integrate displacement smoothly along t
-      const dyOffset = Math.sin(pitch) * (bx - startX) * 0.65;
-      const dzOffset = Math.sin(yaw) * (bx - startX) * 0.65;
-
-      // Rotate cross-section offset around local Z (pitch) and Y (yaw)
-      const cp = Math.cos(pitch);
-      const sp = Math.sin(pitch);
-      const cy = Math.cos(yaw);
-      const sy = Math.sin(yaw);
-
-      const ry = by * cp;
-      const dx1 = -by * sp;
-
-      const rz = bz * cy + dx1 * sy;
-      const dx2 = dx1 * cy - bz * sy;
-
-      arr[i * 3] = bx + dx2;
-      arr[i * 3 + 1] = ry + dyOffset;
-      arr[i * 3 + 2] = rz + dzOffset;
+    }
+    const arr = posAttr.array;
+    for (let i = 0; i < posAttr.count; i++) {
+      const bx = base[i * 3];
+      const u = clamp(bx / length, 0, 1);
+      const f = u * N;
+      const k = Math.min(N - 1, Math.floor(f));
+      q.copy(rots[k]).slerp(rots[k + 1], f - k);
+      v.set(bx - u * length, base[i * 3 + 1] - centreY(u), base[i * 3 + 2]).applyQuaternion(q);
+      p.copy(pts[k]).lerp(pts[k + 1], f - k).add(v);
+      arr[i * 3] = p.x;
+      arr[i * 3 + 1] = p.y;
+      arr[i * 3 + 2] = p.z;
     }
     posAttr.needsUpdate = true;
     geo.computeVertexNormals();
+    return tip;
   };
+}
+
+// ---------------------------------------------------------------------------
+// Planted-foot locomotion: stance feet stay fixed on the terrain, swing feet
+// arc to the next footfall, and two-bone IK solves each leg to reach them.
+// ---------------------------------------------------------------------------
+const _hip = new THREE.Vector3();
+
+function createGait(root, body, legs, opt) {
+  const { stride, duty, lift, metaAngle = 0 } = opt;
+  for (const l of legs) {
+    l.foot = null;
+    l.swinging = false;
+    l.from = { x: 0, z: 0 };
+  }
+  let cycle = Math.random();
+
+  const homeAt = (l, x, z, theta, ahead) => {
+    const co = Math.cos(theta), si = Math.sin(theta);
+    const lx = l.homeX + ahead;
+    return { x: x + co * lx - si * l.homeZ, z: z + si * lx + co * l.homeZ };
+  };
+
+  return function step(c) {
+    const speed = c.speed;
+    let unsettled = false;
+    for (const l of legs) {
+      const h = homeAt(l, c.x, c.z, c.theta, 0);
+      if (!l.foot || Math.hypot(l.foot.x - h.x, l.foot.z - h.z) > stride * 2) {
+        l.foot = { x: h.x, z: h.z, lift: 0 };
+        l.swinging = false;
+      }
+      if (l.swinging || Math.hypot(l.foot.x - h.x, l.foot.z - h.z) > stride * 0.2) unsettled = true;
+    }
+    let rate = speed / stride;
+    // Shuffle the feet back under the body after stopping or turning on the spot.
+    if (speed < 0.35 && unsettled && c.cr < 0.05) rate = Math.max(rate, 0.42);
+    cycle = (cycle + rate * c.dt) % 1;
+
+    root.updateMatrixWorld(true);
+    for (const l of legs) {
+      const u = (cycle + l.off) % 1;
+      const swing = u >= duty && rate > 0;
+      if (swing) {
+        if (!l.swinging) {
+          if (u > duty + (1 - duty) * 0.5) { place(l, c); continue; }
+          l.swinging = true;
+          l.from.x = l.foot.x;
+          l.from.z = l.foot.z;
+          l.u0 = u;
+        }
+        const s = clamp((u - l.u0) / (1 - l.u0), 0, 1);
+        const travel = speed > 0.35 ? (1 - u) * stride : 0;
+        const ahead = travel + (speed > 0.35 ? stride * duty * 0.5 : 0);
+        const to = homeAt(l, c.x, c.z, c.theta, ahead);
+        const e = s * s * (3 - 2 * s);
+        l.foot.x = lerp(l.from.x, to.x, e);
+        l.foot.z = lerp(l.from.z, to.z, e);
+        l.foot.lift = Math.sin(s * Math.PI) * lift;
+        l.curl = Math.sin(s * Math.PI);
+      } else {
+        l.swinging = false;
+        l.foot.lift = damp(l.foot.lift, 0, 20, c.dt);
+        l.curl = damp(l.curl ?? 0, 0, 14, c.dt);
+      }
+      place(l, c);
+    }
+    return cycle;
+  };
+
+  function place(l, c) {
+    const ankleH = l.rAnkle * 0.62;
+    _hip.set(l.foot.x, height(l.foot.x, l.foot.z) + ankleH + l.foot.lift, l.foot.z);
+    body.worldToLocal(_hip);
+    let meta = 0;
+    if (l.metaLen) {
+      meta = metaAngle - (l.curl ?? 0) * 0.55 + c.cr * 0.7;
+      _hip.x -= Math.sin(meta) * l.metaLen;
+      _hip.y += Math.cos(meta) * l.metaLen;
+    }
+    _hip.sub(l.hipPivot.position);
+    const a = l.upperLen, b = l.lowerLen;
+    const planeY = Math.max(0.05, Math.hypot(_hip.y, _hip.z));
+    const roll = clamp(Math.atan2(-_hip.z, Math.max(-_hip.y, 0.2)), -0.5, 0.5);
+    const d = clamp(Math.hypot(_hip.x, planeY), Math.abs(a - b) + 0.12, (a + b) * 0.999);
+    const phi = Math.atan2(_hip.x, planeY);
+    const alpha = Math.acos(clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1));
+    const bend = Math.PI - Math.acos(clamp((a * a + b * b - d * d) / (2 * a * b), -1, 1));
+    const hip = phi + l.kneeDir * alpha;
+    const knee = -l.kneeDir * bend;
+    l.hipPivot.rotation.set(roll, 0, hip);
+    l.kneePivot.rotation.z = knee;
+    if (l.metaPivot) l.metaPivot.rotation.z = meta - hip - knee;
+    l.anklePivot.rotation.set(-roll, 0, -(l.metaPivot ? meta : hip + knee) - (l.curl ?? 0) * 0.45);
+  }
+}
+
+// Direction from an animal to whatever it is watching, in its own frame.
+function lookYaw(c, limit) {
+  return clamp(c.look ?? 0, -limit, limit);
 }
 
 // ---------------------------------------------------------------------------
@@ -646,7 +825,7 @@ function buildSauropod() {
   neckMesh.castShadow = true;
   neckMesh.receiveShadow = true;
   neckRoot.add(neckMesh);
-  const deformNeck = createSpineDeformer(neckMesh, 0, NECK_LEN);
+  const deformNeck = createSpineDeformer(neckMesh, NECK_LEN, (u) => Math.pow(u, 1.25) * 3.8);
 
   // Sculpted Sauropod Head (arched nasal crest + blunt snout + jaw)
   const headPivot = new THREE.Group();
@@ -703,7 +882,7 @@ function buildSauropod() {
   tailMesh.castShadow = true;
   tailMesh.receiveShadow = true;
   tailRoot.add(tailMesh);
-  const deformTail = createSpineDeformer(tailMesh, 0, TAIL_LEN);
+  const deformTail = createSpineDeformer(tailMesh, TAIL_LEN, (u) => -Math.sin(u * Math.PI * 0.85) * 0.55 - u * 0.65);
 
   // 4 Articulated Columnar Legs (zero floating gaps, grounded feet)
   const frontHipY = 3.25;
@@ -731,9 +910,17 @@ function buildSauropod() {
     });
     limb.hipPivot.position.set(ls.x, ls.y, ls.z);
     body.add(limb.hipPivot);
-    return { ...limb, baseY: ls.y, off: ls.off, front: ls.front };
+    return {
+      ...limb,
+      homeX: ls.x,
+      homeZ: ls.z * 1.08,
+      kneeDir: ls.front ? -1 : 1,
+      off: ls.front ? (ls.z > 0 ? 0.25 : 0.75) : ls.z > 0 ? 0 : 0.5,
+    };
   });
+  const gait = createGait(root, body, legs, { stride: 3.0, duty: 0.72, lift: 0.4 });
 
+  let cycle = 0;
   function anim(c) {
     const m = c.m;
     const ph = c.phase;
@@ -741,29 +928,17 @@ function buildSauropod() {
     const awake = 1 - c.cr;
     animateEyePair(eyes, t, c.phSeed, c.alert);
 
-    // Breathing ribcage expansion
-    const breath = Math.sin(t * 1.9 + c.phSeed) * (0.022 + 0.015 * m);
-    torsoMesh.scale.set(1, 1 + breath, 1 + breath * 1.1);
+    // Breathing ribcage expansion (scaled about the torso centre)
+    const breath = Math.sin(t * 1.5 + c.phSeed) * (0.016 + 0.012 * m);
+    torsoMesh.scale.set(1, 1 + breath, 1 + breath * 1.3);
+    torsoMesh.position.y = -3.8 * breath;
 
-    // Heavy columnar walking gait with knee flexion & ankle leveling
-    for (const l of legs) {
-      const s = Math.sin(ph + l.off);
-      const lift = Math.max(0, Math.cos(ph + l.off));
-      const hipSwing = s * 0.3 * m;
-      const kneeBend = -lift * 0.42 * m - c.cr * (l.front ? 0.9 : 1.1);
-
-      l.hipPivot.rotation.z = hipSwing + c.cr * (l.front ? 0.55 : -0.45);
-      l.kneePivot.rotation.z = kneeBend;
-      // Toe-off and heel recovery: the foot levels during stance, then rolls
-      // forward as the leg swings through instead of moving as a rigid paddle.
-      l.anklePivot.rotation.z = -(l.hipPivot.rotation.z + l.kneePivot.rotation.z) -
-        (lift > 0.05 ? 0.16 * lift * m : -0.07 * m);
-      l.hipPivot.position.y = l.baseY + lift * 0.14 * m - c.cr * 1.55;
-    }
-
-    body.position.y = -c.cr * 1.55 + Math.abs(Math.sin(ph)) * 0.055 * m + breath * 0.4;
-    body.rotation.x = Math.sin(ph) * 0.025 * m;
-    body.rotation.z = Math.sin(ph * 2 + c.phSeed) * 0.012 * m;
+    // Heavy weight transfer: the body settles on each footfall and sways over the support side.
+    body.position.y = -c.cr * 1.55 - 0.05 * m + Math.sin(ph * 2) * 0.05 * m;
+    body.position.z = Math.sin(ph) * 0.09 * m;
+    body.rotation.x = Math.sin(ph) * 0.028 * m;
+    body.rotation.z = Math.cos(ph * 2) * 0.012 * m;
+    cycle = gait(c);
 
     // Continuous spline-deformed neck & head tracking
     const neckPitchBase = lerp(lerp(0.05, -0.62, c.gr), -0.48, c.cr) + c.alert * 0.14 * awake;
@@ -771,31 +946,30 @@ function buildSauropod() {
       c.cr * 0.26 +
       (Math.sin(t * 0.42 + c.phSeed) * 0.08 + Math.sin(t * 0.7 + c.phSeed) * 0.15 * c.alert) * awake;
 
-    deformNeck(
-      (u) => neckPitchBase * Math.pow(u, 0.85) + Math.sin(ph * 2 - u * 2.2) * 0.03 * m,
-      (u) => neckSway * Math.pow(u, 1.1)
+    const look = lookYaw(c, 1.2) * awake;
+    const tip = deformNeck(
+      (u) => neckPitchBase * Math.pow(u, 0.85) + Math.sin(ph * 2 - u * 2.2) * 0.025 * m,
+      (u) => (neckSway * 0.6 + look - c.turnLag * 0.5) * Math.pow(u, 1.1)
     );
 
-    // Keep head anchored to deformed neck tip
-    const tipPitch = neckPitchBase + Math.sin(ph * 2 - 2.2) * 0.03 * m;
-    headPivot.position.set(
-      NECK_LEN + (-3.8 * Math.sin(tipPitch)),
-      3.8 + Math.sin(tipPitch) * NECK_LEN * 0.65,
-      Math.sin(neckSway) * NECK_LEN * 0.65
+    // The head rides exactly on the neck tip while partly levelling itself.
+    headPivot.position.copy(tip.position);
+    headPivot.rotation.set(
+      0,
+      -(neckSway * 0.6 + look) * 1.1,
+      lerp(lerp(-0.12, -0.35, c.gr), -0.2, c.cr) + neckPitchBase * 0.25 +
+        Math.sin(t * 5.5) * 0.045 * c.gr * awake + c.ro * 0.4,
+      'YZX'
     );
-    headPivot.rotation.z =
-      lerp(lerp(-0.12, -0.35, c.gr), -0.2, c.cr) +
-      Math.sin(t * 2.5 + c.phSeed) * 0.05 * c.gr * awake;
-    headPivot.rotation.y = neckSway * 1.15 + Math.sin(t * 0.9 + c.phSeed) * 0.08 * awake;
 
     // Continuous swaying whip tail
     deformTail(
       (u) => -0.05 * u + Math.sin(ph * 2 - u * 2.5) * 0.025 * m,
-      (u) => Math.sin(t * 0.9 - u * 3.4 + ph * 0.5) * (0.09 + 0.08 * m) * Math.pow(u, 0.9) * awake
+      (u) => (Math.sin(t * 0.9 - u * 3.4) * 0.1 + Math.sin(ph - u * 3) * 0.1 * m + c.turnLag * 1.1) * Math.pow(u, 0.9) * (0.25 + 0.75 * awake)
     );
   }
 
-  return { root, anim };
+  return { root, anim, cycle: () => cycle };
 }
 
 // ---------------------------------------------------------------------------
@@ -855,7 +1029,7 @@ function buildTrike() {
   );
   tailMesh.castShadow = true;
   tailRoot.add(tailMesh);
-  const deformTail = createSpineDeformer(tailMesh, 0, TAIL_LEN);
+  const deformTail = createSpineDeformer(tailMesh, TAIL_LEN, (u) => -Math.pow(u, 1.3) * 0.65);
 
   // Sculpted Triceratops Head + Frill + 3 Curved Horns + Parrot Beak
   const head = new THREE.Group();
@@ -952,6 +1126,26 @@ function buildTrike() {
   const eyes = makeEyePair(0.76, 0.14, 0.52, 0.07, 0xc98b24);
   head.add(eyes);
 
+  // Epoccipital spikes around the frill margin and small cheek horns
+  const spikes = [];
+  for (let i = 0; i < 13; i++) {
+    const a = -1.9 + (i / 12) * 3.8;
+    const cone = new THREE.ConeGeometry(0.085, 0.24, 8);
+    cone.translate(0, 0.08, 0);
+    cone.rotateX(a);
+    cone.translate(0, Math.cos(a) * 1.3, Math.sin(a) * 1.18);
+    cone.rotateZ(0.48);
+    cone.translate(-0.12, 0.58, 0);
+    spikes.push(paintGeo(cone, HORN_COL, 0x8d7658));
+  }
+  for (const s of [1, -1]) {
+    const cheek = new THREE.ConeGeometry(0.13, 0.34, 8);
+    cheek.rotateX(s * 2.2);
+    cheek.translate(0.55, -0.3, s * 0.64);
+    spikes.push(paintGeo(cheek, HORN_COL, 0x8d7658));
+  }
+  head.add(new THREE.Mesh(mergeGeometries(spikes, false), matHorn));
+
   // 4 Articulated Muscular Legs
   const hipY = 1.72;
   const legs = [
@@ -975,9 +1169,17 @@ function buildTrike() {
     });
     limb.hipPivot.position.set(ls.x, hipY, ls.z);
     body.add(limb.hipPivot);
-    return { ...limb, baseY: hipY, off: ls.off, front: ls.front };
+    return {
+      ...limb,
+      homeX: ls.x,
+      homeZ: ls.z * 1.1,
+      kneeDir: ls.front ? -1 : 1,
+      off: ls.front ? (ls.z > 0 ? 0.25 : 0.75) : ls.z > 0 ? 0 : 0.5,
+    };
   });
+  const gait = createGait(root, body, legs, { stride: 1.9, duty: 0.66, lift: 0.3 });
 
+  let cycle = 0;
   function anim(c) {
     const m = c.m;
     const ph = c.phase;
@@ -985,40 +1187,36 @@ function buildTrike() {
     const awake = 1 - c.cr;
     animateEyePair(eyes, t, c.phSeed, c.alert);
 
-    const breath = Math.sin(t * 2.2 + c.phSeed) * (0.025 + 0.02 * m);
-    torsoMesh.scale.set(1, 1 + breath, 1 + breath * 1.1);
+    const breath = Math.sin(t * 1.9 + c.phSeed) * (0.018 + 0.016 * m);
+    torsoMesh.scale.set(1, 1 + breath, 1 + breath * 1.3);
+    torsoMesh.position.y = -2.1 * breath;
 
-    for (const l of legs) {
-      const s = Math.sin(ph + l.off);
-      const lift = Math.max(0, Math.cos(ph + l.off));
-      l.hipPivot.rotation.z = s * 0.4 * m + c.cr * (l.front ? 0.5 : -0.45);
-      l.kneePivot.rotation.z = -lift * 0.52 * m - c.cr * 0.95;
-      l.anklePivot.rotation.z = -(l.hipPivot.rotation.z + l.kneePivot.rotation.z) -
-        (lift > 0.05 ? 0.13 * lift * m : -0.06 * m);
-      l.hipPivot.position.y = l.baseY + lift * 0.11 * m - c.cr * 0.72;
-    }
-
-    body.position.y = -c.cr * 0.72 + Math.abs(Math.sin(ph)) * 0.045 * m + breath * 0.3;
+    body.position.y = -c.cr * 0.72 - 0.04 * m + Math.sin(ph * 2) * 0.04 * m;
+    body.position.z = Math.sin(ph) * 0.06 * m;
     body.rotation.x = Math.sin(ph) * 0.03 * m;
-    body.rotation.z = Math.sin(ph * 2 + c.phSeed) * 0.018 * m;
+    body.rotation.z = Math.cos(ph * 2) * 0.016 * m - c.defend * 0.04;
+    cycle = gait(c);
 
     head.rotation.z =
       lerp(lerp(-0.05, -0.78, c.gr), -0.45, c.cr) +
-      c.alert * 0.14 * awake +
-      c.reaction * 0.08 * awake +
+      c.alert * 0.1 * awake -
+      c.defend * (0.38 + Math.max(0, Math.sin(t * 2.3)) * 0.14) +
       Math.sin(ph * 2) * 0.035 * m +
+      Math.sin(t * 6) * 0.035 * c.gr * awake +
+      c.ro * 0.3 +
       Math.sin(t * 2.8 + c.phSeed) * 0.04 * c.gr * awake;
     head.rotation.y =
+      -lookYaw(c, 0.75) * awake +
       (Math.sin(t * 0.55 + c.phSeed) * 0.09 + Math.sin(t * 1.5 + c.phSeed) * 0.14 * c.alert +
         Math.sin(t * 0.8 + c.phSeed) * 0.18 * (c.reaction ?? 0)) * awake;
 
     deformTail(
-      (u) => -0.06 * u,
-      (u) => Math.sin(t * 1.15 - u * 3.0 + ph * 0.5) * (0.08 + 0.07 * m) * Math.pow(u, 0.9) * awake
+      (u) => -0.06 * u + c.alert * 0.18 * u,
+      (u) => (Math.sin(t * 1.15 - u * 3.0) * 0.09 + Math.sin(ph - u * 2.5) * 0.09 * m + c.turnLag) * Math.pow(u, 0.9) * (0.25 + 0.75 * awake)
     );
   }
 
-  return { root, anim };
+  return { root, anim, cycle: () => cycle };
 }
 
 // ---------------------------------------------------------------------------
@@ -1191,7 +1389,7 @@ function buildRex() {
   tailMesh.castShadow = true;
   tailMesh.receiveShadow = true;
   tailRoot.add(tailMesh);
-  const deformTail = createSpineDeformer(tailMesh, 0, TAIL_LEN);
+  const deformTail = createSpineDeformer(tailMesh, TAIL_LEN, (u) => Math.sin(u * Math.PI) * 0.12 - u * 0.28);
 
   // Heavy Digitigrade Hindlimbs
   const HIP = 2.82;
@@ -1200,8 +1398,9 @@ function buildRex() {
     { sz: -1, off: Math.PI },
   ].map(({ sz, off }) => {
     const limb = buildArticulatedLimb({
-      upperLen: 1.56,
-      lowerLen: 1.48,
+      upperLen: 1.22,
+      lowerLen: 1.24,
+      metaLen: 0.78,
       rHip: 0.62,
       rKnee: 0.34,
       rAnkle: 0.22,
@@ -1214,9 +1413,23 @@ function buildRex() {
     });
     limb.hipPivot.position.set(-0.22, HIP, sz * 0.76);
     body.add(limb.hipPivot);
-    return { ...limb, baseY: HIP, off };
+    return { ...limb, homeX: 0.05, homeZ: sz * 0.66, kneeDir: 1, off: off ? 0.5 : 0 };
   });
+  const gait = createGait(root, body, legs, { stride: 3.5, duty: 0.63, lift: 0.55, metaAngle: 0.42 });
 
+  // Row of low dorsal bumps from the skull to the hips
+  const bumps = [];
+  for (let i = 0; i < 24; i++) {
+    const x = -1.7 + i * 0.15;
+    const y = x < 0.35 ? 1.0 + (x + 1.7) * 0.15 : x < 1.35 ? 1.31 - (x - 0.35) * 0.04 : 1.25 + (x - 1.35) * 0.32;
+    const cone = new THREE.ConeGeometry(0.055, 0.13 + hash(i) * 0.07, 6);
+    cone.rotateZ(0.3);
+    cone.translate(x, y + 0.02, 0);
+    bumps.push(paintGeo(cone, 0x3b3123, SKIN));
+  }
+  upper.add(new THREE.Mesh(mergeGeometries(bumps, false), matSolid));
+
+  let cycle = 0;
   function anim(c) {
     const m = c.m;
     const ph = c.phase;
@@ -1224,23 +1437,17 @@ function buildRex() {
     const awake = 1 - c.cr;
     animateEyePair(eyes, t, c.phSeed, c.alert);
 
-    const breath = Math.sin(t * 2.4 + c.phSeed) * (0.028 + 0.02 * m);
-    torsoMesh.scale.set(1, 1 + breath, 1 + breath * 1.1);
+    const breath = Math.sin(t * 1.8 + c.phSeed) * (0.022 + 0.018 * m);
+    torsoMesh.scale.set(1, 1 + breath, 1 + breath * 1.3);
+    torsoMesh.position.y = -0.15 * breath;
 
-    for (const l of legs) {
-      const s = Math.sin(ph + l.off);
-      const lift = Math.max(0, Math.cos(ph + l.off));
-      l.hipPivot.rotation.z = 0.42 + s * 0.44 * m + c.cr * 0.6;
-      l.kneePivot.rotation.z = -0.86 - lift * 0.58 * m - c.cr * 0.85;
-      l.anklePivot.rotation.z = -(l.hipPivot.rotation.z + l.kneePivot.rotation.z) -
-        (lift > 0.05 ? 0.2 * lift * m : -0.09 * m);
-      l.hipPivot.position.y = l.baseY + lift * 0.16 * m - c.cr * 1.88;
-    }
+    body.position.y = -c.cr * 1.75 - 0.06 * m + Math.sin(ph * 2) * 0.09 * m;
+    body.position.z = Math.sin(ph) * 0.17 * m;
+    body.rotation.x = Math.sin(ph) * 0.045 * m;
+    cycle = gait(c);
 
-    body.position.y = -c.cr * 1.88 + Math.abs(Math.sin(ph)) * 0.09 * m + breath * 0.35;
-
-    upper.rotation.z = -0.1 - c.ro * 0.18 + Math.sin(ph * 2) * 0.025 * m + breath * 0.25;
-    upper.rotation.y = Math.sin(ph) * 0.06 * m;
+    upper.rotation.z = -0.04 - c.ro * 0.08 + Math.cos(ph * 2) * 0.03 * m - c.gr * 0.24 * awake;
+    upper.rotation.y = -Math.sin(ph) * 0.07 * m;
 
     for (let i = 0; i < arms.length; i++) {
       arms[i].hipPivot.rotation.z = 0.42 + Math.sin(t * 2.2 + i + c.phSeed) * 0.08 * awake;
@@ -1250,17 +1457,20 @@ function buildRex() {
       Math.sin(t * 1.35 + c.phSeed) * 0.055 * awake -
       0.44 * c.cr +
       0.36 * c.ro +
-      c.alert * 0.08 * awake;
-    head.rotation.y = Math.sin(t * 0.85 + c.phSeed) * 0.12 * awake;
+      c.alert * 0.08 * awake -
+      c.gr * (0.3 + Math.sin(t * 7) * 0.025) * awake -
+      Math.cos(ph * 2) * 0.03 * m;
+    head.rotation.y = (-lookYaw(c, 0.9) + Math.sin(t * 0.85 + c.phSeed) * 0.07) * awake;
+    head.rotation.x = Math.sin(t * 0.37 + c.phSeed) * 0.12 * c.alert + Math.sin(t * 23) * 0.025 * c.ro;
     jaw.rotation.z = -(c.ro * 0.66 + Math.max(0, Math.sin(t * 2.1 + c.phSeed)) * 0.045 * awake);
 
     deformTail(
       (u) => 0.08 * u + Math.sin(ph * 2 - u * 2.0) * 0.03 * m,
-      (u) => Math.sin(t * 0.88 - u * 3.0 + ph * 0.5) * (0.07 + 0.085 * m) * Math.pow(u, 0.9) * awake
+      (u) => (Math.sin(t * 0.88 - u * 3.0) * 0.08 + Math.sin(ph - u * 2.4) * 0.13 * m + c.turnLag) * Math.pow(u, 0.9) * (0.25 + 0.75 * awake)
     );
   }
 
-  return { root, anim };
+  return { root, anim, cycle: () => cycle };
 }
 
 const WALKERS = [
@@ -1323,42 +1533,95 @@ function valid(x, z, sp) {
 // ---------------------------------------------------------------------------
 const LEG = 0.95;
 
-function wingGeometry(s, pts, cols, strip) {
-  const pos = [];
-  const col = [];
-  const uvs = [];
+const SPAN_N = 28;
+const CHORD_N = 8;
+const SPAR_COL = new THREE.Color(0x4a2f1e);
 
-  const tri = (a, b, c, ca, cb, cc, ua, ub, uc) => {
-    for (const [p, cl, uv] of [
-      [a, ca, ua],
-      [b, cb, ub],
-      [c, cc, uc],
-    ]) {
-      pos.push(p[0], p[1], p[2] * s);
-      col.push(cl.r, cl.g, cl.b);
-      uvs.push(uv[0], uv[1]);
+function createWing(s) {
+  const pos = new Float32Array((SPAN_N + 1) * (CHORD_N + 1) * 3);
+  const col = [], uv = [], idx = [];
+  const inner = new THREE.Color(0xb8845a), outer = new THREE.Color(0x6f452d), c = new THREE.Color();
+  for (let i = 0; i <= SPAN_N; i++) {
+    for (let j = 0; j <= CHORD_N; j++) {
+      const u = i / SPAN_N, v = j / CHORD_N;
+      c.copy(inner).lerp(outer, u);
+      if (j === 0) c.copy(SPAR_COL);
+      else c.multiplyScalar(1 - 0.18 * v + (hash(i * 7.1 + j * 3.3) - 0.5) * 0.08);
+      col.push(c.r, c.g, c.b);
+      uv.push(u * 2, 1 - v);
     }
-  };
+  }
+  for (let i = 0; i < SPAN_N; i++) {
+    for (let j = 0; j < CHORD_N; j++) {
+      const a = i * (CHORD_N + 1) + j, b = a + CHORD_N + 1;
+      if (s > 0) idx.push(a, b, a + 1, b, b + 1, a + 1);
+      else idx.push(a, a + 1, b, b, a + 1, b + 1);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  const mesh = new THREE.Mesh(geo, matWing);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  mesh.frustumCulled = false;
 
-  const [A, B, C, D] = pts;
-  const [cA, cB, cC, cD] = cols;
-  tri(A, B, C, cA, cB, cC, [0, 1], [1, 1], [1, 0]);
-  tri(A, C, D, cA, cC, cD, [0, 1], [1, 0], [0, 0]);
+  const spar = [];
+  for (let i = 0; i < 2; i++) {
+    const bone = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.065 - i * 0.02, 1, 8), matLid);
+    bone.castShadow = true;
+    spar.push(bone);
+  }
+  const up = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3();
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), tmp = new THREE.Vector3();
 
-  const dark = new THREE.Color(0x4a2f1e);
-  const A2 = [A[0] - 0.13, A[1] + 0.02, A[2]];
-  const B2 = [B[0] - 0.13, B[1] + 0.02, B[2]];
-  if (strip) {
-    tri(A, B, B2, dark, dark, dark, [0, 1], [1, 1], [1, 0.85]);
-    tri(A, B2, A2, dark, dark, dark, [0, 1], [1, 0.85], [0, 0.85]);
+  function pose({ phase, amp, fold, bank, t }) {
+    let x = 0.28, y = 0.07, z = 0.18;
+    const ds = 4.3 / SPAN_N;
+    for (let i = 0; i <= SPAN_N; i++) {
+      const u = i / SPAN_N;
+      const outerPart = smooth(0.35, 0.6, u);
+      // The flap wave travels out from the shoulder; the tip trails the root.
+      const flap = Math.sin(phase - u * 1.5) * amp * (0.55 + 0.55 * u);
+      const dihedral = lerp(flap + 0.12 * (1 - amp) - outerPart * 0.14 + s * bank * 0.18, outerPart ? -0.3 : -0.75, fold);
+      const sweep = lerp(0.04 - outerPart * 0.32 + Math.cos(phase - u) * amp * 0.12, outerPart > 0.5 ? 2.75 : -0.45, fold);
+      const twist = Math.cos(phase - u * 1.2) * amp * 0.34 * u * (1 - fold);
+      const chord = (lerp(1.25, 0.5, smooth(0, 0.45, u)) * (1 - Math.pow(u, 5) * 0.94)) * lerp(1, 0.32, fold);
+      for (let j = 0; j <= CHORD_N; j++) {
+        const v = j / CHORD_N;
+        const camber = Math.sin(v * Math.PI) * 0.1 * (1 - u) * (1 - fold);
+        const flutter = Math.sin(t * 17 - u * 9 + v * 5) * 0.018 * v * v * Math.sin(u * Math.PI);
+        const k = (i * (CHORD_N + 1) + j) * 3;
+        pos[k] = x - v * chord;
+        pos[k + 1] = y + camber + flutter + Math.sin(twist) * (0.3 - v) * chord;
+        pos[k + 2] = s * (z + (j === 0 ? 0 : Math.sin(u * Math.PI) * 0.02));
+      }
+      if (i === 0) a.set(x, y, s * z);
+      if (i === SPAN_N / 2) {
+        b.set(x, y, s * z);
+        setBone(spar[0], a, b);
+        a.copy(b);
+      }
+      if (i === SPAN_N) setBone(spar[1], a, b.set(x, y, s * z));
+      x += Math.sin(sweep) * Math.cos(dihedral) * ds;
+      y += Math.sin(dihedral) * ds;
+      z += Math.cos(sweep) * Math.cos(dihedral) * ds;
+    }
+    geo.attributes.position.needsUpdate = true;
+    geo.computeVertexNormals();
   }
 
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  g.computeVertexNormals();
-  return g;
+  function setBone(bone, from, to) {
+    dir.subVectors(to, from);
+    const len = dir.length();
+    bone.position.copy(tmp.addVectors(from, to).multiplyScalar(0.5));
+    bone.scale.set(1, len, 1);
+    bone.quaternion.setFromUnitVectors(up, dir.normalize());
+  }
+
+  return { s, mesh, spar, pose };
 }
 
 function buildPtero() {
@@ -1425,51 +1688,9 @@ function buildPtero() {
 
   const wings = [];
   for (const s of [1, -1]) {
-    const inner = new THREE.Group();
-    inner.position.set(0.25, 0.06, s * 0.22);
-    inner.add(
-      new THREE.Mesh(
-        wingGeometry(
-          s,
-          [
-            [0.2, 0.04, 0],
-            [-0.1, 0.08, 2.05],
-            [-0.48, -0.02, 2.05],
-            [-0.98, -0.02, 0],
-          ],
-          [mA, mB, mB, mA],
-          true
-        ),
-        matWing
-      )
-    );
-
-    const outer = new THREE.Group();
-    outer.position.set(-0.1, 0.06, s * 2.05);
-    outer.add(
-      new THREE.Mesh(
-        wingGeometry(
-          s,
-          [
-            [0, 0.02, 0],
-            [-0.65, 0.06, 2.2],
-            [-1.25, -0.03, 2.2],
-            [-0.38, -0.02, 0],
-          ],
-          [mB, mB, mB, mB],
-          true
-        ),
-        matWing
-      )
-    );
-
-    inner.add(outer);
-    root.add(inner);
-    for (const m of [inner.children[0], outer.children[0]]) {
-      m.castShadow = true;
-      m.receiveShadow = true;
-    }
-    wings.push({ s, inner, outer });
+    const wing = createWing(s);
+    root.add(wing.mesh, ...wing.spar);
+    wings.push(wing);
   }
 
   return { root, wings, legsG, eyes };
@@ -1515,9 +1736,15 @@ export function createDinosaurs(scene) {
 
   function pickTarget(c) {
     const sp = c.sp;
+    // Herd animals tend to drift back toward others of their own kind.
+    const mate = sp.name !== 'rex' && walkers.find((o) => o !== c && o.sp === sp);
     for (let k = 0; k < 40; k++) {
-      const a = rand(0, TAU);
-      const d = rand(25, 90);
+      let a = rand(0, TAU);
+      let d = rand(25, 90);
+      if (mate && k < 15 && Math.hypot(mate.x - c.x, mate.z - c.z) > 30) {
+        a = Math.atan2(mate.z - c.z, mate.x - c.x) + rand(-0.4, 0.4);
+        d = rand(20, 40);
+      }
       const tx = c.x + Math.cos(a) * d;
       const tz = c.z + Math.sin(a) * d;
       if (!valid(tx, tz, sp)) continue;
@@ -1541,6 +1768,10 @@ export function createDinosaurs(scene) {
     c.idleT = t ?? rand(sp.idle[0], sp.idle[1]);
     c.idleClock = 0;
     c.roarFired = false;
+    c.fleeing = false;
+    c.stalking = false;
+    c.activity = 'graze';
+    c.activityT = rand(2, 5);
     c.roarAt = sp.roars && Math.random() < 0.65 ? rand(1.4, 4.8) : 999;
   }
 
@@ -1580,6 +1811,13 @@ export function createDinosaurs(scene) {
         t: rand(0, 50),
         phSeed: rand(0, TAU),
         sv: rand(0.88, 1.08),
+        dt: 0.016,
+        look: 0,
+        defend: 0,
+        turnLag: 0,
+        activity: 'graze',
+        activityT: rand(1, 4),
+        glance: 0,
       };
       const pose = groundPose(c);
       c.y = pose.y;
@@ -1590,6 +1828,8 @@ export function createDinosaurs(scene) {
   function stepWalker(c, dt, env) {
     const sp = c.sp;
     c.t += dt;
+    c.dt = dt;
+    const theta0 = c.theta;
     const sleepy = env.light < 0.28;
 
     let threat = 0;
@@ -1624,7 +1864,7 @@ export function createDinosaurs(scene) {
       c.walkT -= dt;
       const dist = Math.hypot(c.tx - c.x, c.tz - c.z);
       if (sleepy || env.storm) beginIdle(c, 3);
-      else if ((c.stalking && dist < 13) || dist < 4 + sp.radius * 0.3 || c.walkT <= 0) {
+      else if ((c.stalking && (dist < 22 || (rex === c && walkers.some((o) => o !== c && Math.hypot(o.x - c.x, o.z - c.z) < 22)))) || dist < 4 + sp.radius * 0.3 || c.walkT <= 0) {
         c.stalking = false;
         c.fleeing = false;
         beginIdle(c);
@@ -1634,7 +1874,7 @@ export function createDinosaurs(scene) {
       c.idleClock += dt;
       if (sleepy) {
         c.idleT = Math.max(c.idleT, 1);
-      } else if (sp.name !== 'rex' && threat > 0.58 && !env.storm && c.alert > 0.62) {
+      } else if (sp.name !== 'rex' && threat > (sp.name === 'sauropod' ? 0.5 : 0.7) && !env.storm && c.alert > 0.5 && c.idleClock > 1.2) {
         const fleeAngle = Math.atan2(threatDz, threatDx);
         const fx = c.x + Math.cos(fleeAngle) * 24;
         const fz = c.z + Math.sin(fleeAngle) * 24;
@@ -1651,6 +1891,42 @@ export function createDinosaurs(scene) {
       }
     }
 
+    // Idle moments alternate between feeding (or sniffing) and looking around.
+    c.activityT -= dt;
+    if (c.activityT <= 0) {
+      c.activity = c.activity === 'graze' ? 'look' : 'graze';
+      c.activityT = c.activity === 'graze' ? rand(4, 9) : rand(2, 4.5);
+      c.glance = rand(-0.9, 0.9);
+    }
+
+    // Triceratops hold their ground: turn the horns toward a close rex.
+    const rex = walkers.find((o) => o.sp.name === 'rex');
+    const rexD = rex && rex !== c ? Math.hypot(rex.x - c.x, rex.z - c.z) : Infinity;
+    const standoff = sp.name === 'triceratops' && !sleepy && rexD < 26 && !c.fleeing;
+    c.defend = damp(c.defend, standoff ? 1 : 0, 2.5, dt);
+    if (standoff) {
+      if (c.mode === 'walk') beginIdle(c, 4);
+      c.idleT = Math.max(c.idleT, 1);
+      const diff = wrapPi(Math.atan2(rex.z - c.z, rex.x - c.x) - c.theta);
+      if (Math.abs(diff) > 0.12) c.theta += clamp(diff, -sp.turn * dt, sp.turn * dt);
+    }
+
+    // What is this animal watching? A disturbance first, then a nearby neighbour.
+    let focus = c.stimulus > 0.08 ? c.focus : null;
+    if (!focus) {
+      let best = c.alert > 0.2 ? 40 : 18;
+      for (const o of walkers) {
+        if (o === c) continue;
+        const d = Math.hypot(o.x - c.x, o.z - c.z) * (o.sp.name === 'rex' ? 0.5 : 1);
+        if (d < best) { best = d; focus = o; }
+      }
+    }
+    const watching = focus && (c.alert > 0.2 || c.activity === 'look');
+    const lookT = watching
+      ? clamp(wrapPi(Math.atan2(focus.z - c.z, focus.x - c.x) - c.theta), -1.4, 1.4)
+      : c.activity === 'look' ? c.glance : 0;
+    c.look = damp(c.look, lookT, 2.2, dt);
+
     // Predator awareness: the rex notices nearby herbivores and can slowly
     // approach them; it does not teleport or instantly sprint across the map.
     if (sp.name === 'rex' && !sleepy && !env.storm && c.mode === 'idle') {
@@ -1661,7 +1937,8 @@ export function createDinosaurs(scene) {
         const d = Math.hypot(other.x - c.x, other.z - c.z);
         if (d < preyDist) { prey = other; preyDist = d; }
       }
-      if (prey && c.idleClock > 2.5) {
+      // Calm interest: approach now and then, stop well short, and just watch.
+      if (prey && preyDist > 26 && c.idleClock > 6 && Math.random() < dt * 0.12) {
         c.alert = Math.max(c.alert, 0.28);
         c.tx = prey.x;
         c.tz = prey.z;
@@ -1672,7 +1949,7 @@ export function createDinosaurs(scene) {
     }
 
     const asleep = sleepy && c.mode === 'idle' && c.speed < 0.2 && threat < 0.2;
-    const grazeTarget = c.mode === 'idle' && c.alert < 0.45 && !asleep ? 1 : 0;
+    const grazeTarget = c.mode === 'idle' && c.activity === 'graze' && c.alert < 0.35 && c.defend < 0.2 && !asleep ? 1 : 0;
     c.gr = damp(c.gr, grazeTarget, 2.2, dt);
     c.cr = damp(c.cr, asleep ? 1 : 0, asleep ? 1.4 : 2.2, dt);
 
@@ -1695,7 +1972,7 @@ export function createDinosaurs(scene) {
       c.theta += clamp(diff, -maxTurn, maxTurn);
 
       const weatherFactor = env.cold * (1 - env.rain * 0.18 - env.gust * 0.12);
-      const urgency = sp.name !== 'rex' && threat > 0.5 ? 1.2 : 1.0;
+      const urgency = c.fleeing && threat > 0.5 ? 1.15 : 1.0;
       targetSpeed =
         sp.speed *
         (c.stalking ? 0.58 : c.fleeing ? 1.18 : 1) *
@@ -1744,8 +2021,9 @@ export function createDinosaurs(scene) {
       }
     }
 
-    c.phase = (c.phase + (c.speed / sp.stride) * dt * TAU) % TAU;
-    c.m = Math.min(1, c.speed / sp.speed);
+    c.m = damp(c.m, Math.min(1, c.speed / sp.speed), 6, dt);
+    const turnRate = clamp(wrapPi(c.theta - theta0) / Math.max(dt, 0.001), -1, 1);
+    c.turnLag = damp(c.turnLag, turnRate * 0.6, 1.8, dt);
 
     const pose = groundPose(c);
     c.y = damp(c.y, pose.y, 10, dt);
@@ -1755,6 +2033,8 @@ export function createDinosaurs(scene) {
     c.root.position.set(c.x, c.y, c.z);
     c.root.rotation.set(c.roll, -c.theta, c.pitch, 'YZX');
     c.rig.anim(c);
+    // The gait owns the cycle; body motion follows it on the next frame.
+    c.phase = c.rig.cycle() * TAU;
   }
 
   // ---- pterosaurs ---------------------------------------------------------
@@ -1862,8 +2142,10 @@ export function createDinosaurs(scene) {
     } else if (p.intent === 'fly' && (p.mode === 'land' || p.mode === 'perch')) {
       p.mode = 'fly';
       p.perch = null;
+      p.launch = 2.5;
       pickFlightTarget(p);
     }
+    p.launch = Math.max(0, (p.launch ?? 0) - dt);
 
     const tx = p.mode === 'land' ? p.perch.x : p.tx;
     const tz = p.mode === 'land' ? p.perch.z : p.tz;
@@ -1950,7 +2232,7 @@ export function createDinosaurs(scene) {
       }
       targetY = ground + agl;
       const vyT = clamp((targetY - p.y) * 0.95, -hs * 0.42, hs * 0.52);
-      p.vy = damp(p.vy, vyT, 4, dt);
+      p.vy = damp(p.vy, p.launch > 1.5 ? 6 : vyT, 4, dt);
       p.y += p.vy * dt;
       const floor = height(p.x, p.z) + LEG * 0.9;
       if (p.y < floor) p.y = floor;
@@ -1965,30 +2247,16 @@ export function createDinosaurs(scene) {
 
     const flap =
       p.mode !== 'perch' &&
-      (p.flapping || nearGround || p.vy > p.speed * 0.2 || env.gust > 0.65);
+      (p.flapping || p.launch > 0 || nearGround || p.vy > p.speed * 0.2 || env.gust > 0.65);
     const ampT = p.mode === 'perch' ? 0 : flap ? 1 : 0.06;
     p.amp = damp(p.amp, ampT, flap ? 7 : 3, dt);
     p.fold = damp(p.fold, p.mode === 'perch' ? 1 : 0, 2.5, dt);
-    p.phase = (p.phase + fly.rate * (0.35 + 0.65 * p.amp) * dt * TAU) % TAU;
+    p.phase = (p.phase + fly.rate * (0.35 + 0.65 * p.amp) * (p.launch > 0 ? 1.45 : 1) * dt * TAU) % TAU;
 
     const tuckT = p.mode === 'perch' || (p.mode === 'land' && dist < 14) ? 0 : 1;
     p.tuck = damp(p.tuck, tuckT, 3.5, dt);
 
-    const stroke = Math.sin(p.phase) * p.amp;
-    const lag = Math.sin(p.phase - 1.15) * p.amp;
-    const bankAssist = p.bank * 0.22;
-
-    for (const wg of wings) {
-      const turnOffset = wg.s * bankAssist;
-      wg.inner.rotation.x =
-        -wg.s * (stroke * 0.72 + 0.1 * (1 - p.amp)) +
-        wg.s * 0.5 * p.fold +
-        turnOffset;
-      wg.inner.rotation.y = -wg.s * p.fold * 1.22;
-      wg.outer.rotation.x =
-        -wg.s * (lag * 0.58 - 0.06 * (1 - p.amp)) + turnOffset * 0.6;
-      wg.outer.rotation.y = -wg.s * p.fold * 0.58;
-    }
+    for (const wg of wings) wg.pose({ phase: p.phase, amp: p.amp, fold: p.fold, bank: p.bank, t: clock + p.ph });
 
     for (const lg of p.rig.legsG) {
       lg.rotation.z = -1.3 * p.tuck + 0.12 * (1 - p.tuck);
@@ -2012,7 +2280,7 @@ export function createDinosaurs(scene) {
           );
     p.bank = damp(p.bank, bankT, 6, dt);
 
-    const bob = Math.sin(p.phase) * 0.13 * p.amp;
+    const bob = -Math.sin(p.phase) * 0.13 * p.amp;
     p.rig.root.position.set(p.x, p.y + bob, p.z);
     p.rig.root.rotation.set(p.bank, -p.theta, p.pitch, 'YZX');
   }
@@ -2056,6 +2324,7 @@ export function createDinosaurs(scene) {
       c.alert = Math.max(c.alert, strength);
       c.reaction = Math.max(c.reaction ?? 0, strength);
       c.threatAngle = Math.atan2(dz, dx);
+      c.focus = { x: position.x, z: position.z, sp: c.sp };
       if (kind === 'attack' && c.sp.name !== 'rex' && strength > 0.35) {
         const a = Math.atan2(dz, dx);
         const tx = c.x + Math.cos(a) * 28;
@@ -2068,7 +2337,7 @@ export function createDinosaurs(scene) {
     for (const f of fliers) {
       const d = Math.hypot(f.x - position.x, f.z - position.z);
       if (d < radius * 1.25 && f.mode === 'perch') {
-        f.intent = 'fly'; f.mode = 'fly'; f.perch = null; pickFlightTarget(f);
+        f.intent = 'fly'; f.mode = 'fly'; f.perch = null; f.launch = 2.5; pickFlightTarget(f);
       }
     }
   }
