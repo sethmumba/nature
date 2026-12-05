@@ -6,6 +6,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>World Simulation</title>
   <style>
+    :root {
+      --accent: #7cc4ff;
+      --accent2: #a78bfa;
+      --glass: rgba(11, 17, 29, 0.62);
+      --glass-2: rgba(255, 255, 255, 0.06);
+      --line: rgba(255, 255, 255, 0.12);
+      --text: #eef2f7;
+      --muted: #94a3b8;
+      --radius: 16px;
+    }
+
     * {
       box-sizing: border-box;
     }
@@ -21,51 +32,47 @@
       touch-action: none;
     }
 
-    #panel>summary,
-    #panelBody>* {
-      pointer-events: auto;
-    }
-
+    /* ---------- Layout ---------- */
     #ui {
       position: absolute;
       top: 14px;
       left: 14px;
       z-index: 10;
-      width: 288px;
-      max-width: calc(100vw - 28px);
+      width: 340px;
+      max-width: calc(100vw - 84px);
       pointer-events: none;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      font: 13px/1.4 system-ui, sans-serif;
-      color: #eef2f5;
+      font: 13px/1.4 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+      color: var(--text);
     }
 
+    #ui>*,
     #panel>summary,
-    #controls,
-    #sound,
-    #graphics,
-    #debug {
-      background: rgba(12, 18, 28, 0.55);
-      -webkit-backdrop-filter: blur(14px) saturate(1.3);
-      backdrop-filter: blur(14px) saturate(1.3);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 14px;
-      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25);
+    #panelBody>* {
+      pointer-events: auto;
     }
 
     #panel {
       display: flex;
       flex-direction: column;
-      min-height: 0;
     }
 
+    .card,
+    #panel>summary {
+      background: var(--glass);
+      -webkit-backdrop-filter: blur(18px) saturate(1.4);
+      backdrop-filter: blur(18px) saturate(1.4);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: 0 10px 34px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    /* ---------- Header (the clock) ---------- */
     #panel>summary {
       display: flex;
-      width: max-content;
       align-items: center;
+      justify-content: space-between;
       gap: 12px;
-      padding: 4px 16px;
+      padding: 10px 16px;
       cursor: pointer;
       user-select: none;
       list-style: none;
@@ -76,167 +83,639 @@
     }
 
     #panel>summary::after {
-      content: '▸';
-      color: #aebdca;
-      transition: transform 0.2s;
+      content: '';
+      width: 8px;
+      height: 8px;
+      border-right: 2px solid var(--muted);
+      border-bottom: 2px solid var(--muted);
+      transform: rotate(-45deg);
+      transition: transform 0.25s;
+      margin-left: 2px;
     }
 
     #panel[open]>summary::after {
-      transform: rotate(90deg);
+      transform: rotate(45deg);
     }
 
     #clock {
-      font-size: 24px;
-      font-weight: 300;
-      letter-spacing: 1px;
+      font-size: 28px;
+      font-weight: 200;
+      letter-spacing: 1.5px;
+      font-variant-numeric: tabular-nums;
+      background: linear-gradient(120deg, #fff, var(--accent));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .meta {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .chip {
+      padding: 3px 10px;
+      border-radius: 99px;
+      background: var(--glass-2);
+      border: 1px solid var(--line);
+      color: var(--text);
+      text-transform: capitalize;
       font-variant-numeric: tabular-nums;
     }
 
     #panelBody {
       display: flex;
       flex-direction: column;
+      gap: 10px;
+      margin-top: 10px;
+      max-height: calc(100vh - 96px);
+      overflow-y: auto;
+      padding-right: 2px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+    }
+
+    #panelBody::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    #panelBody::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.2);
+      border-radius: 9px;
+    }
+
+    .card {
+      padding: 12px 14px;
+      flex-shrink: 0;
+    }
+
+    .card h3 {
+      margin: 0 0 10px;
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 1.4px;
+      text-transform: uppercase;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
       gap: 8px;
-      margin-top: 8px;
-      max-height: calc(100vh - 90px);
     }
 
-    #controls {
-      flex-shrink: 0;
-    }
-
-    #sound {
-      flex-shrink: 0;
-      padding: 10px 12px;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    #sound input {
-      flex: 1;
-      min-width: 0;
-    }
-
-    #soundToggle {
-      min-width: 92px;
-    }
-
-    #graphics {
-      flex-shrink: 0;
-      padding: 10px 12px;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    #fps {
-      margin-left: auto;
-      font-family: ui-monospace, monospace;
-      font-variant-numeric: tabular-nums;
-    }
-
-    #controls {
-      padding: 10px 12px;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    #controls input {
-      flex: 1;
-      min-width: 0;
-    }
-
+    /* ---------- Sliders ---------- */
     input[type=range] {
-      width: 140px;
-      accent-color: #7cc4ff;
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 99px;
+      outline: none;
       cursor: pointer;
+      --p: 50%;
+      background: linear-gradient(90deg, var(--accent), var(--accent2) var(--p), rgba(255, 255, 255, 0.12) var(--p));
     }
 
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #fff;
+      border: 3px solid var(--accent);
+      box-shadow: 0 0 0 5px rgba(124, 196, 255, 0.15), 0 2px 6px rgba(0, 0, 0, 0.4);
+      transition: transform 0.15s;
+    }
+
+    input[type=range]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+
+    input[type=range]::-moz-range-thumb {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #fff;
+      border: 3px solid var(--accent);
+      box-shadow: 0 0 0 5px rgba(124, 196, 255, 0.15);
+    }
+
+    input[type=range]:focus-visible {
+      box-shadow: 0 0 0 3px rgba(124, 196, 255, 0.35);
+    }
+
+    /* the time slider shows the colours of the day */
+    input[type=range].daytrack {
+      height: 8px;
+      background: linear-gradient(90deg, #0b1730 0%, #0b1730 21%, #f6a65a 28%, #8fd0ff 36%,
+          #8fd0ff 64%, #f08a5d 72%, #0b1730 79%, #0b1730 100%);
+    }
+
+    /* ---------- Buttons ---------- */
     button,
     select {
       font: inherit;
       font-size: 12px;
       color: #fff;
       cursor: pointer;
-      background: rgba(255, 255, 255, 0.1);
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      border-radius: 8px;
-      padding: 4px 11px;
-      transition: background 0.15s;
+      background: var(--glass-2);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 6px 12px;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
     }
 
     button:hover,
     select:hover {
-      background: rgba(255, 255, 255, 0.22);
+      background: rgba(255, 255, 255, 0.14);
+    }
+
+    button:active {
+      transform: scale(0.97);
     }
 
     button:focus-visible,
     select:focus-visible,
     summary:focus-visible {
-      outline: 2px solid #7cc4ff;
-    }
-
-    #playPause {
-      min-width: 64px;
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
     }
 
     option {
       color: #000;
     }
 
-    /* Debug panel */
-    #debug {
-      padding: 10px 12px;
-      font-size: 12px;
-      overflow-y: auto;
-      min-height: 0;
+    /* time card */
+    #controls {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
     }
 
-    #debug summary {
-      cursor: pointer;
-      font-weight: 600;
-      color: #ffd166;
-    }
-
-    #debug .row {
-      margin-top: 5px;
+    .time-row {
       display: flex;
       align-items: center;
+      gap: 12px;
+    }
+
+    #playPause {
+      min-width: 74px;
+      background: linear-gradient(135deg, rgba(124, 196, 255, 0.3), rgba(167, 139, 250, 0.3));
+      border-color: rgba(124, 196, 255, 0.45);
+      font-weight: 600;
+    }
+
+    .ticks {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: var(--muted);
+      margin-top: -4px;
+      padding: 0 2px;
+    }
+
+    /* weather preset tiles */
+    .tiles {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
       gap: 8px;
-      flex-wrap: wrap;
     }
 
-    #debug label,
-    #debug .label {
-      width: 95px;
-      font-size: 11px;
-      color: #aebdca;
+    .tile {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      padding: 10px 4px 8px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: linear-gradient(160deg, var(--t1), var(--t2));
+      font-size: 11.5px;
+      font-weight: 500;
+      position: relative;
+      overflow: hidden;
     }
 
-    #debug input[type=range] {
+    .tile .ico {
+      font-size: 22px;
+      line-height: 1;
+      filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.35));
+    }
+
+    .tile.active {
+      border-color: rgba(255, 255, 255, 0.7);
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25), 0 0 18px var(--glow);
+    }
+
+    .tile.active::after {
+      content: '';
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 0 8px #fff;
+    }
+
+    #btnClear {
+      --t1: rgba(251, 191, 36, 0.35);
+      --t2: rgba(245, 158, 11, 0.12);
+      --glow: rgba(251, 191, 36, 0.5);
+    }
+
+    #btnRain {
+      --t1: rgba(96, 165, 250, 0.35);
+      --t2: rgba(59, 130, 246, 0.12);
+      --glow: rgba(96, 165, 250, 0.5);
+    }
+
+    #btnStorm {
+      --t1: rgba(167, 139, 250, 0.38);
+      --t2: rgba(99, 102, 241, 0.12);
+      --glow: rgba(167, 139, 250, 0.55);
+    }
+
+    #btnSnow {
+      --t1: rgba(186, 230, 253, 0.35);
+      --t2: rgba(125, 211, 252, 0.12);
+      --glow: rgba(186, 230, 253, 0.55);
+    }
+
+    .actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .actions button {
       flex: 1;
-      min-width: 0;
     }
 
-    #debug span.label:has(+ button) {
-      width: 100%;
+    #debugAuto {
+      background: rgba(52, 211, 153, 0.18);
+      border-color: rgba(52, 211, 153, 0.5);
     }
 
-    #debug .value {
-      font-family: ui-monospace, monospace;
+    #debugAuto:hover {
+      background: rgba(52, 211, 153, 0.32);
+    }
+
+    #restartWorld {
+      background: rgba(248, 113, 113, 0.14);
+      border-color: rgba(248, 113, 113, 0.45);
+    }
+
+    #restartWorld:hover {
+      background: rgba(248, 113, 113, 0.3);
+    }
+
+    /* ---------- Conditions (drop-downs with live levels) ---------- */
+    .cond {
+      border-radius: 12px;
+      background: var(--glass-2);
+      border: 1px solid var(--line);
+      margin-top: 8px;
+      overflow: hidden;
+      --c: linear-gradient(90deg, var(--accent), var(--accent2));
+    }
+
+    .cond:first-of-type {
+      margin-top: 0;
+    }
+
+    .cond>summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 9px 12px 10px;
+      display: grid;
+      grid-template-columns: 24px 1fr auto 12px;
+      align-items: center;
+      column-gap: 8px;
+      row-gap: 7px;
+      user-select: none;
+    }
+
+    .cond>summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .cond>summary::after {
+      content: '';
+      width: 6px;
+      height: 6px;
+      border-right: 2px solid var(--muted);
+      border-bottom: 2px solid var(--muted);
+      transform: rotate(-45deg);
+      transition: transform 0.2s;
+      justify-self: end;
+    }
+
+    .cond[open]>summary::after {
+      transform: rotate(45deg);
+    }
+
+    .cond .ci {
+      font-size: 17px;
+      text-align: center;
+    }
+
+    .cond .name {
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .tag {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.4px;
+      padding: 1px 8px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--muted);
+    }
+
+    .val {
       font-variant-numeric: tabular-nums;
+      font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+      font-size: 12px;
     }
 
-    #debug button.auto {
-      background: rgba(70, 170, 160, 0.4);
+    .meter {
+      grid-column: 1 / -1;
+      height: 6px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.09);
+      overflow: hidden;
     }
 
-    #debug button.auto:hover {
-      background: rgba(70, 170, 160, 0.65);
+    .meter i {
+      display: block;
+      height: 100%;
+      width: calc(var(--v, 0) * 100%);
+      border-radius: inherit;
+      background: var(--c);
+      transition: width 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+      box-shadow: 0 0 10px rgba(124, 196, 255, 0.35);
     }
 
-    /* Loading screen */
+    .cond .body {
+      padding: 4px 12px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .cond .body .range {
+      display: flex;
+      justify-content: space-between;
+    }
+
+    #c-temp {
+      --c: linear-gradient(90deg, #60a5fa, #34d399 45%, #fbbf24 70%, #f87171);
+    }
+
+    #c-cloud {
+      --c: linear-gradient(90deg, #cbd5e1, #94a3b8);
+    }
+
+    #c-rain {
+      --c: linear-gradient(90deg, #38bdf8, #6366f1);
+    }
+
+    #c-wind {
+      --c: linear-gradient(90deg, #5eead4, #38bdf8);
+    }
+
+    #c-soil {
+      --c: linear-gradient(90deg, #d6a86b, #7c5a34);
+    }
+
+    #c-river {
+      --c: linear-gradient(90deg, #22d3ee, #2563eb);
+    }
+
+    #c-snow {
+      --c: linear-gradient(90deg, #e0f2fe, #7dd3fc);
+    }
+
+    /* segmented chips (season, quality) */
+    .seg {
+      display: flex;
+      gap: 4px;
+      padding: 3px;
+      border-radius: 11px;
+      background: rgba(0, 0, 0, 0.25);
+      border: 1px solid var(--line);
+    }
+
+    .seg button {
+      flex: 1;
+      padding: 5px 4px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-weight: 500;
+      text-transform: capitalize;
+    }
+
+    .seg button:hover {
+      color: #fff;
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .seg button.on {
+      color: #fff;
+      background: linear-gradient(135deg, rgba(124, 196, 255, 0.4), rgba(167, 139, 250, 0.4));
+      box-shadow: 0 2px 10px rgba(124, 196, 255, 0.25);
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .field+.field {
+      margin-top: 10px;
+    }
+
+    .field>label,
+    .field>.lbl {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    /* the original selects stay in the page (main.js reads them) but are hidden */
+    select.hidden {
+      display: none;
+    }
+
+    /* settings card */
+    #sound {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    #soundToggle {
+      min-width: 104px;
+      padding-left: 30px;
+      position: relative;
+      text-align: left;
+    }
+
+    #soundToggle::before {
+      content: '';
+      position: absolute;
+      left: 11px;
+      top: 50%;
+      width: 9px;
+      height: 9px;
+      margin-top: -4.5px;
+      border-radius: 50%;
+      background: #64748b;
+      transition: background 0.2s, box-shadow 0.2s;
+    }
+
+    #soundToggle.on::before {
+      background: #34d399;
+      box-shadow: 0 0 10px #34d399;
+    }
+
+    #graphics {
+      margin-top: 12px;
+    }
+
+    #graphics .gtop {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    #fps {
+      font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      padding: 2px 9px;
+      border-radius: 99px;
+      background: rgba(52, 211, 153, 0.15);
+      color: #6ee7b7;
+      border: 1px solid rgba(52, 211, 153, 0.35);
+    }
+
+    /* world info */
+    .info {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      text-align: center;
+    }
+
+    .info div {
+      background: var(--glass-2);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 6px 4px;
+    }
+
+    .info small {
+      display: block;
+      font-size: 10px;
+      color: var(--muted);
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+    }
+
+    .info b {
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      text-transform: capitalize;
+    }
+
+    /* ---------- Full screen button + hint ---------- */
+    #fsBtn {
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      z-index: 10;
+      width: 44px;
+      height: 44px;
+      padding: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 14px;
+      background: var(--glass);
+      -webkit-backdrop-filter: blur(18px) saturate(1.4);
+      backdrop-filter: blur(18px) saturate(1.4);
+      box-shadow: 0 10px 34px rgba(0, 0, 0, 0.35);
+    }
+
+    #fsBtn svg {
+      width: 20px;
+      height: 20px;
+      stroke: #fff;
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    #fsBtn .ico-exit,
+    #fsBtn.is-full .ico-enter {
+      display: none;
+    }
+
+    #fsBtn.is-full .ico-exit {
+      display: block;
+    }
+
+    #fsBtn[hidden] {
+      display: none;
+    }
+
+    #toast {
+      position: fixed;
+      left: 50%;
+      bottom: 28px;
+      z-index: 15;
+      transform: translate(-50%, 20px);
+      opacity: 0;
+      pointer-events: none;
+      padding: 10px 18px;
+      border-radius: 99px;
+      background: var(--glass);
+      -webkit-backdrop-filter: blur(18px);
+      backdrop-filter: blur(18px);
+      border: 1px solid var(--line);
+      color: var(--text);
+      font: 13px system-ui, sans-serif;
+      transition: opacity 0.35s, transform 0.35s;
+    }
+
+    #toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    #toast kbd {
+      padding: 1px 7px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      background: rgba(255, 255, 255, 0.12);
+      font: 600 12px ui-monospace, monospace;
+    }
+
+    /* ---------- Loading screen ---------- */
     #loading {
       position: fixed;
       inset: 0;
@@ -255,50 +734,176 @@
       opacity: 0;
       pointer-events: none;
     }
+
+    @media (max-width: 480px) {
+      #ui {
+        width: calc(100vw - 84px);
+      }
+
+      #clock {
+        font-size: 24px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      * {
+        transition: none !important;
+      }
+    }
   </style>
 </head>
 
 <body>
   <div id="loading">Building the world…</div>
+
+  <button id="fsBtn" type="button" title="Full screen (F) — press Esc to exit" aria-label="Toggle full screen" hidden>
+    <svg class="ico-enter" viewBox="0 0 24 24">
+      <path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3" />
+    </svg>
+    <svg class="ico-exit" viewBox="0 0 24 24">
+      <path d="M3 8h3a2 2 0 0 0 2-2V3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M21 16h-3a2 2 0 0 0-2 2v3" />
+    </svg>
+  </button>
+  <div id="toast">Full screen — press <kbd>Esc</kbd> to exit</div>
+
   <div id="ui">
     <details id="panel">
-      <summary title="Show or hide controls"><span id="clock">07:00</span></summary>
+      <summary title="Show or hide controls">
+        <span id="clock">07:00</span>
+        <span class="meta"><span class="chip">Day <span id="d-day">0</span></span><span class="chip"
+            id="d-season">spring</span></span>
+      </summary>
+
       <div id="panelBody">
-        <div id="controls">
-          <input type="range" id="timeSlider" min="0" max="24" step="0.1" value="7" />
-          <button id="playPause">Pause</button>
+
+        <!-- Time -->
+        <div id="controls" class="card">
+          <h3><span>Time of day</span><span class="chip" id="d-hour">--:--</span></h3>
+          <div class="time-row">
+            <input type="range" id="timeSlider" class="daytrack" min="0" max="24" step="0.1" value="7" />
+            <button id="playPause">Pause</button>
+          </div>
+          <div class="ticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
         </div>
 
-        <div id="sound">
-          <button id="soundToggle" type="button">Sound: on</button>
-          <input type="range" id="volume" min="0" max="1" step="0.05" value="0.8" aria-label="Volume" />
+        <!-- Weather presets -->
+        <div class="card">
+          <h3><span>Weather</span></h3>
+          <div class="tiles">
+            <button id="btnClear" class="tile" type="button"><span class="ico">☀️</span>Clear</button>
+            <button id="btnRain" class="tile" type="button"><span class="ico">🌧️</span>Rain</button>
+            <button id="btnStorm" class="tile" type="button"><span class="ico">⛈️</span>Storm</button>
+            <button id="btnSnow" class="tile" type="button"><span class="ico">❄️</span>Snow</button>
+          </div>
+          <div class="actions">
+            <button id="debugAuto" type="button">↺ Auto weather</button>
+            <button id="restartWorld" type="button">Restart world</button>
+          </div>
         </div>
 
-        <div id="graphics">
-          <label for="quality">Quality</label>
-          <select id="quality">
-            <option value="ultra">High</option>
-            <option value="super" selected>Medium</option>
-            <option value="premium">Low</option>
-          </select>
-          <span id="fps">-- FPS</span>
-        </div>
+        <!-- Live conditions, each a drop-down with its own control -->
+        <div class="card">
+          <h3><span>Conditions</span><span style="text-transform:none;letter-spacing:0;font-weight:400">tap to
+              adjust</span></h3>
 
-        <details id="debug" open>
-          <summary>Debug</summary>
-          <div class="row"><span class="label">hour</span><span class="value" id="d-hour">--:--</span></div>
-          <div class="row"><span class="label">day</span><span class="value" id="d-day">0</span></div>
-          <div class="row"><span class="label">season</span><span class="value" id="d-season">spring</span></div>
-          <div class="row"><span class="label">temperature</span><span class="value" id="d-temp">0</span></div>
-          <div class="row"><span class="label">cloudCover</span><span class="value" id="d-cloud">0</span></div>
-          <div class="row"><span class="label">rain</span><span class="value" id="d-rain">0</span></div>
-          <div class="row"><span class="label">wind speed</span><span class="value" id="d-wind">0</span></div>
-          <div class="row"><span class="label">soilMoisture</span><span class="value" id="d-soil">0</span></div>
-          <div class="row"><span class="label">riverLevel</span><span class="value" id="d-river">0</span></div>
-          <div class="row"><span class="label">snowDepth</span><span class="value" id="d-snowDepth">0</span></div>
-          <div class="row" style="margin-top:8px;">
-            <label for="forceSeason">force season</label>
-            <select id="forceSeason">
+          <details class="cond" id="c-temp">
+            <summary>
+              <span class="ci">🌡️</span>
+              <span class="name">Temperature <span class="tag">--</span></span>
+              <span class="val" id="d-temp">0</span>
+              <div class="meter"><i></i></div>
+            </summary>
+            <div class="body">
+              <input type="range" id="forceTemp" min="-10" max="40" step="1" />
+              <div class="range"><span>-10 °C</span><span>40 °C</span></div>
+            </div>
+          </details>
+
+          <details class="cond" id="c-cloud">
+            <summary>
+              <span class="ci">☁️</span>
+              <span class="name">Cloud cover <span class="tag">--</span></span>
+              <span class="val" id="d-cloud">0</span>
+              <div class="meter"><i></i></div>
+            </summary>
+            <div class="body">
+              <input type="range" id="forceCloud" min="0" max="1" step="0.1" />
+              <div class="range"><span>Clear</span><span>Overcast</span></div>
+            </div>
+          </details>
+
+          <details class="cond" id="c-rain">
+            <summary>
+              <span class="ci">🌧️</span>
+              <span class="name">Rain <span class="tag">--</span></span>
+              <span class="val" id="d-rain">0</span>
+              <div class="meter"><i></i></div>
+            </summary>
+            <div class="body">
+              <input type="range" id="forceRain" min="0" max="1" step="0.1" />
+              <div class="range"><span>None</span><span>Downpour</span></div>
+            </div>
+          </details>
+
+          <details class="cond" id="c-wind">
+            <summary>
+              <span class="ci">💨</span>
+              <span class="name">Wind <span class="tag">--</span></span>
+              <span class="val" id="d-wind">0</span>
+              <div class="meter"><i></i></div>
+            </summary>
+            <div class="body">
+              <input type="range" id="forceWind" min="0" max="20" step="1" />
+              <div class="range"><span>Calm</span><span>Gale</span></div>
+            </div>
+          </details>
+
+          <details class="cond" id="c-river">
+            <summary>
+              <span class="ci">🌊</span>
+              <span class="name">River level <span class="tag">--</span></span>
+              <span class="val" id="d-river">0</span>
+              <div class="meter"><i></i></div>
+            </summary>
+            <div class="body">
+              <input type="range" id="forceRiver" min="0" max="2" step="0.1" />
+              <div class="range"><span>Low</span><span>Flood</span></div>
+            </div>
+          </details>
+
+          <details class="cond" id="c-snow">
+            <summary>
+              <span class="ci">❄️</span>
+              <span class="name">Snow depth <span class="tag">--</span></span>
+              <span class="val" id="d-snowDepth">0</span>
+              <div class="meter"><i></i></div>
+            </summary>
+            <div class="body">
+              <input type="range" id="forceSnowDepth" min="0" max="5" step="0.1" />
+              <div class="range"><span>Bare</span><span>Deep</span></div>
+            </div>
+          </details>
+
+          <!-- measured only: nothing to force -->
+          <details class="cond" id="c-soil" onclick="return false" style="cursor:default">
+            <summary style="cursor:default">
+              <span class="ci">🌱</span>
+              <span class="name">Soil moisture <span class="tag">--</span></span>
+              <span class="val" id="d-soil">0</span>
+              <div class="meter"><i></i></div>
+            </summary>
+          </details>
+
+          <div class="field" style="margin-top:12px">
+            <span class="lbl">Season</span>
+            <div class="seg" id="seasonSeg">
+              <button type="button" data-v="">Auto</button>
+              <button type="button" data-v="spring">Spring</button>
+              <button type="button" data-v="summer">Summer</button>
+              <button type="button" data-v="autumn">Autumn</button>
+              <button type="button" data-v="winter">Winter</button>
+            </div>
+            <select id="forceSeason" class="hidden">
               <option value="">auto</option>
               <option>spring</option>
               <option>summer</option>
@@ -306,49 +911,40 @@
               <option>winter</option>
             </select>
           </div>
-          <div class="row" style="margin-top:4px;">
-            <label for="forceTemp">temperature °C</label>
-            <input type="range" id="forceTemp" min="-10" max="40" step="1" />
+        </div>
+
+        <!-- Sound + graphics -->
+        <div class="card">
+          <h3><span>Settings</span></h3>
+          <div id="sound">
+            <button id="soundToggle" type="button">Sound: on</button>
+            <input type="range" id="volume" min="0" max="1" step="0.05" value="0.8" aria-label="Volume" />
           </div>
-          <div class="row" style="margin-top:4px;">
-            <label for="forceCloud">cloudCover</label>
-            <input type="range" id="forceCloud" min="0" max="1" step="0.1" />
+          <div id="graphics" class="field">
+            <div class="gtop"><span class="lbl">Quality</span><span id="fps">-- FPS</span></div>
+            <div class="seg" id="qualitySeg">
+              <button type="button" data-v="premium">Low</button>
+              <button type="button" data-v="super">Medium</button>
+              <button type="button" data-v="ultra">High</button>
+            </div>
+            <select id="quality" class="hidden">
+              <option value="ultra">High</option>
+              <option value="super" selected>Medium</option>
+              <option value="premium">Low</option>
+            </select>
           </div>
-          <div class="row" style="margin-top:4px;">
-            <label for="forceWind">wind speed</label>
-            <input type="range" id="forceWind" min="0" max="20" step="1" />
-          </div>
-          <div class="row" style="margin-top:4px;">
-            <label for="forceRain">rain</label>
-            <input type="range" id="forceRain" min="0" max="1" step="0.1" />
-          </div>
-          <div class="row" style="margin-top:4px;">
-            <label for="forceRiver">riverLevel</label>
-            <input type="range" id="forceRiver" min="0" max="2" step="0.1" />
-          </div>
-          <div class="row" style="margin-top:4px;">
-            <label for="forceSnowDepth">snowDepth</label>
-            <input type="range" id="forceSnowDepth" min="0" max="5" step="0.1" />
-          </div>
-          <div class="row">
-            <button id="debugAuto" class="auto">auto</button>
-            <button id="restartWorld" type="button">Restart world</button>
-          </div>
-          <div class="row" style="margin-top:8px;">
-            <span class="label">weather preset</span>
-            <button id="btnClear">Clear</button>
-            <button id="btnRain">Rain</button>
-            <button id="btnStorm">Storm</button>
-            <button id="btnSnow">Snow</button>
-          </div>
-        </details>
+        </div>
+
       </div>
     </details>
   </div>
+
   <script type="module" src="/main.js"></script>
   <script type="module">
-    // frame rate, averaged over each second
-    const fps = document.getElementById('fps');
+    const $ = (id) => document.getElementById(id);
+
+    /* ---------- frame rate, averaged over each second ---------- */
+    const fps = $('fps');
     let frames = 0;
     let since = performance.now();
     function count(now) {
@@ -363,8 +959,156 @@
     requestAnimationFrame(count);
 
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      document.getElementById('loading').classList.add('done');
+      $('loading').classList.add('done');
     }));
+
+    /* ---------- live levels: bars, intensity words, slider positions ---------- */
+    // text = the readout main.js fills in, bar range, and the words for each level
+    const LEVELS = [
+      {
+        row: 'c-temp', text: 'd-temp', slider: 'forceTemp', min: -10, max: 40,
+        words: [[0.5, 'Freezing'], [10, 'Cold'], [20, 'Mild'], [30, 'Warm'], [Infinity, 'Hot']]
+      },
+      {
+        row: 'c-cloud', text: 'd-cloud', slider: 'forceCloud', min: 0, max: 1,
+        words: [[0.15, 'Clear'], [0.45, 'Partly cloudy'], [0.8, 'Mostly cloudy'], [Infinity, 'Overcast']]
+      },
+      {
+        row: 'c-rain', text: 'd-rain', slider: 'forceRain', min: 0, max: 1,
+        words: [[0.05, 'None'], [0.35, 'Light'], [0.7, 'Moderate'], [Infinity, 'Heavy']]
+      },
+      {
+        row: 'c-wind', text: 'd-wind', slider: 'forceWind', min: 0, max: 20,
+        words: [[2, 'Calm'], [6, 'Breezy'], [12, 'Strong'], [Infinity, 'Gale']]
+      },
+      {
+        row: 'c-river', text: 'd-river', slider: 'forceRiver', min: 0, max: 2,
+        words: [[0.4, 'Low'], [1.0, 'Normal'], [1.5, 'High'], [Infinity, 'Flood']]
+      },
+      {
+        row: 'c-snow', text: 'd-snowDepth', slider: 'forceSnowDepth', min: 0, max: 5,
+        words: [[0.05, 'None'], [0.5, 'Dusting'], [2, 'Deep'], [Infinity, 'Very deep']]
+      },
+      {
+        row: 'c-soil', text: 'd-soil', slider: null, min: 0, max: 1,
+        words: [[0.3, 'Dry'], [0.6, 'Damp'], [0.85, 'Wet'], [Infinity, 'Saturated']]
+      },
+    ].map((l) => ({
+      ...l,
+      el: $(l.row),
+      readout: $(l.text),
+      range: l.slider ? $(l.slider) : null,
+      tag: $(l.row).querySelector('.tag'),
+      bar: $(l.row).querySelector('.meter i'),
+    }));
+
+    const fill = (input) => {
+      const lo = +input.min || 0;
+      const hi = +input.max || 100;
+      input.style.setProperty('--p', `${((+input.value - lo) / (hi - lo)) * 100}%`);
+    };
+
+    // a slider being dragged must not be moved by the live readout
+    const dragging = new Set();
+    const lastInput = new Map();
+    for (const l of LEVELS) {
+      if (!l.range) continue;
+      l.range.addEventListener('pointerdown', () => dragging.add(l.range));
+      l.range.addEventListener('input', () => {
+        fill(l.range);
+        lastInput.set(l.range, performance.now()); // also covers keyboard changes
+      });
+    }
+    window.addEventListener('pointerup', () => dragging.clear());
+    window.addEventListener('pointercancel', () => dragging.clear());
+
+    const num = (id) => parseFloat($(id).textContent) || 0;
+
+    function sync() {
+      for (const l of LEVELS) {
+        const v = parseFloat(l.readout.textContent);
+        if (!Number.isFinite(v)) continue;
+        const t = Math.min(1, Math.max(0, (v - l.min) / (l.max - l.min)));
+        l.bar.style.setProperty('--v', t.toFixed(3));
+        l.tag.textContent = l.words.find(([limit]) => v < limit)[1];
+        if (l.range && !dragging.has(l.range) && performance.now() - (lastInput.get(l.range) ?? -1e9) > 1500) {
+          l.range.value = v;
+          fill(l.range);
+        }
+      }
+
+      // which weather preset matches what you see right now
+      const rain = num('d-rain'), wind = num('d-wind'), cloud = num('d-cloud'), temp = num('d-temp');
+      let now = '';
+      if (rain > 0.6 && wind > 8) now = 'btnStorm';
+      else if (rain > 0.3 && temp <= 0.5) now = 'btnSnow';
+      else if (rain > 0.3) now = 'btnRain';
+      else if (cloud < 0.15 && rain < 0.05) now = 'btnClear';
+      for (const id of ['btnClear', 'btnRain', 'btnStorm', 'btnSnow']) {
+        $(id).classList.toggle('active', id === now);
+      }
+
+      // pill buttons follow the hidden menus that main.js uses
+      for (const [seg, select] of [[$('seasonSeg'), $('forceSeason')], [$('qualitySeg'), $('quality')]]) {
+        for (const b of seg.children) b.classList.toggle('on', b.dataset.v === select.value);
+      }
+      $('soundToggle').classList.toggle('on', /on/i.test($('soundToggle').textContent));
+      fill($('volume'));
+    }
+    setInterval(sync, 200);
+    sync();
+
+    // the pill buttons drive the original menus, so main.js needs no changes
+    for (const [seg, select] of [[$('seasonSeg'), $('forceSeason')], [$('qualitySeg'), $('quality')]]) {
+      seg.addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        select.value = b.dataset.v;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        sync();
+      });
+    }
+    $('volume').addEventListener('input', () => fill($('volume')));
+
+    /* ---------- full screen: press the button or F, press Esc to leave ---------- */
+    const root = document.documentElement;
+    const enter = root.requestFullscreen || root.webkitRequestFullscreen;
+    const leave = document.exitFullscreen || document.webkitExitFullscreen;
+    const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+    const fsBtn = $('fsBtn');
+    const toast = $('toast');
+    let toastTimer = 0;
+
+    if (enter && leave) {
+      fsBtn.hidden = false;
+
+      const toggleFull = async () => {
+        try {
+          if (isFull()) await leave.call(document);
+          else await enter.call(root, { navigationUI: 'hide' });
+        } catch (error) {
+          console.warn('Full screen was refused:', error);
+        }
+      };
+      fsBtn.addEventListener('click', toggleFull);
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key.toLowerCase() !== 'f' || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (/^(input|select|textarea)$/i.test(e.target.tagName)) return;
+        toggleFull();
+      });
+
+      const onChange = () => {
+        const full = isFull();
+        fsBtn.classList.toggle('is-full', full);
+        fsBtn.title = full ? 'Exit full screen (Esc)' : 'Full screen (F) — press Esc to exit';
+        clearTimeout(toastTimer);
+        toast.classList.toggle('show', full);
+        if (full) toastTimer = setTimeout(() => toast.classList.remove('show'), 3200);
+      };
+      document.addEventListener('fullscreenchange', onChange);
+      document.addEventListener('webkitfullscreenchange', onChange);
+    }
   </script>
 </body>
 

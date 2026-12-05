@@ -13,6 +13,7 @@ import { createVegetation } from './vegetation.js';
 import { createClouds } from './clouds.js';
 import { createPrecipitation } from './precipitation.js';
 import { createBirds } from './birds.js';
+import { createDinosaurs } from './dinosaurs.js';
 import { createAudio } from './audio.js';
 import { persistWorld } from './persist.js';
 import { createSurroundings, createGroundGuard } from './surroundings.js';
@@ -54,6 +55,7 @@ console.log('vegetation counts:', veg.counts);
 const clouds = createClouds(scene);
 const precipitation = createPrecipitation(scene, camera);
 const birds = createBirds(scene);
+const dinosaurs = createDinosaurs(scene);
 
 /* ---------- Shadows ---------- */
 scene.traverse((obj) => {
@@ -319,6 +321,7 @@ function animate() {
   safely('clouds', () => clouds.update(dt));
   safely('precipitation', () => precipitation.update(dt));
   safely('birds', () => birds.update(dt));
+  safely('dinosaurs', () => dinosaurs.update(dt));
   updateUI();
 
   updateReflections(dt);
