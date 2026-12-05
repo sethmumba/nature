@@ -14,6 +14,7 @@ import { createClouds } from './clouds.js';
 import { createPrecipitation } from './precipitation.js';
 import { createBirds } from './birds.js';
 import { createAudio } from './audio.js';
+import { persistWorld } from './persist.js';
 import { createSurroundings, createGroundGuard } from './surroundings.js';
 
 const scene = new THREE.Scene();
@@ -75,7 +76,7 @@ let envAge = Infinity;
 
 function updateReflections(dt) {
   envAge += dt;
-  if (envAge < 0.5) return; // twice a second is enough for a slowly changing sky
+  if (envAge < quality.reflections) return;
   envAge = 0;
   updateEnvSky(state.hour, sunPosition, envCamera);
   const next = pmrem.fromScene(envScene, 0, 0.1, 1200);
@@ -189,6 +190,9 @@ function updateUI() {
   el('d-snowDepth').textContent = state.snowDepth.toFixed(2);
 }
 
+// restore the saved world, before anything below reads the time of day
+persistWorld(camera, controls);
+
 /* ---------- Sound ---------- */
 const audio = createAudio(camera);
 const soundButton = el('soundToggle');
@@ -217,6 +221,58 @@ function unlock(event) {
 unlockEvents.forEach((type) => window.addEventListener(type, unlock, true));
 
 volumeSlider?.addEventListener('input', (e) => audio.setVolume(parseFloat(e.target.value)));
+
+/* ---------- Quality modes ---------- */
+const QUALITY = {
+  // pixelRatio: upper limit; shadows and reflections: seconds between redraws
+  ultra: { pixelRatio: 2, shadows: 0, reflections: 0.5, shadowSize: 4096, bloom: true },
+  super: { pixelRatio: 1.5, shadows: 0.2, reflections: 2, shadowSize: 4096, bloom: true },
+  premium: { pixelRatio: 1, shadows: 0.5, reflections: 5, shadowSize: 2048, bloom: false }, // lightest
+};
+let quality = QUALITY.super;
+let shadowAge = 0;
+
+function setQuality(name) {
+  if (!QUALITY[name]) name = 'super';
+  quality = QUALITY[name];
+
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality.pixelRatio));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  resizeComposer();
+
+  bloom.enabled = quality.bloom;
+  const shadow = lights.dir.shadow;
+  if (shadow.mapSize.x !== quality.shadowSize) {
+    shadow.mapSize.set(quality.shadowSize, quality.shadowSize);
+    shadow.map?.dispose();
+    shadow.map = null; // rebuilt at the new size on the next shadow redraw
+  }
+
+  renderer.shadowMap.autoUpdate = quality.shadows === 0;
+  renderer.shadowMap.needsUpdate = true;
+
+  // used by clouds.js and water.js once they support the two modes
+  clouds.setQuality?.(name);
+  water.setQuality?.(name);
+
+  try { localStorage.setItem('quality', name); } catch { /* storage unavailable */ }
+  const menu = el('quality');
+  if (menu) menu.value = name;
+}
+
+function updateShadows(dt) {
+  if (quality.shadows === 0) return; // redrawn every frame automatically
+  shadowAge += dt;
+  if (shadowAge < quality.shadows) return;
+  shadowAge = 0;
+  renderer.shadowMap.needsUpdate = true;
+}
+
+el('quality')?.addEventListener('change', (e) => setQuality(e.target.value));
+
+let savedQuality = null;
+try { savedQuality = localStorage.getItem('quality'); } catch { /* storage unavailable */ }
+setQuality(savedQuality ?? 'super');
 
 const clock = new THREE.Clock();
 
@@ -266,6 +322,7 @@ function animate() {
   updateUI();
 
   updateReflections(dt);
+  updateShadows(dt);
   composer.render();
 }
 animate();

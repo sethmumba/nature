@@ -8,6 +8,13 @@ const { smoothstep } = THREE.MathUtils;
 const HALF_WIDTH = 12;
 const SWAMP_RADIUS = 20;
 
+// across/step: river mesh density (600 / step must be whole); swamp: [around, rings]
+const MODES = {
+  ultra: { across: 128, step: 0.25, swamp: [192, 80], octaves: 7 },
+  super: { across: 48, step: 0.75, swamp: [96, 32], octaves: 6 },
+  premium: { across: 32, step: 1.2, swamp: [64, 16], octaves: 4 },
+};
+
 /* ---------------------------------- GLSL ---------------------------------- */
 
 // Shared wave field. p = (metres across the channel, metres along it).
@@ -68,7 +75,7 @@ vec2 waterRippleGrad(vec2 p) {
   vec2 grad = vec2(0.0);
   float freq = 0.55, amp = 0.075;
   float pixel = max(length(fwidth(p)), 0.0001);
-  for (int i = 0; i < 5; i++) {
+  for (int i = 0; i < WATER_OCTAVES; i++) {
     float fi = float(i);
     // water moves faster mid-channel than at the banks
     vec2 drift = vec2(sin(fi * 2.4) * 0.28 * uTime,
@@ -98,6 +105,7 @@ function createWaterMaterial({ shallow, deep, roughness, ripple, wave, foam, opa
   const material = new THREE.MeshPhysicalMaterial({
     color: 0xffffff, transparent: true, opacity, roughness, metalness: 0, ior: 1.333,
   });
+  material.defines.WATER_OCTAVES = MODES.ultra.octaves;
   const uniforms = {
     uTime: { value: 0 },
     uFlow: { value: 0 },
@@ -167,9 +175,7 @@ function addWaterShader(material, uniforms) {
 
 /* -------------------------------- Geometry -------------------------------- */
 
-function buildRibbon() {
-  const across = 64;
-  const step = 0.5;
+function buildRibbon({ across, step }) {
   const rows = 600 / step;
   const positions = [];
   const water = [];
@@ -206,8 +212,8 @@ function buildRibbon() {
   return geo;
 }
 
-function buildSwamp(centerX) {
-  const geo = new THREE.RingGeometry(0, SWAMP_RADIUS, 96, 40);
+function buildSwamp(centerX, [around, rings]) {
+  const geo = new THREE.RingGeometry(0, SWAMP_RADIUS, around, rings);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   const water = [];
@@ -232,8 +238,8 @@ export function createWater() {
     ripple: 0.25, wave: 0.12, foam: 0.15, opacity: 0.96,
   });
 
-  const river = new THREE.Mesh(buildRibbon(), riverW.material);
-  const swamp = new THREE.Mesh(buildSwamp(34), swampW.material);
+  const river = new THREE.Mesh(buildRibbon(MODES.ultra), riverW.material);
+  const swamp = new THREE.Mesh(buildSwamp(34, MODES.ultra.swamp), swampW.material);
   swamp.position.set(34, -0.015, -40); // slightly lower to avoid z-fighting
 
   // Pale the water and stop the flow as ice builds; thaw reverses it.
@@ -250,10 +256,26 @@ export function createWater() {
   let time = 0;
   let flow = 0;
 
+  // meshes are built once per mode, then reused
+  const built = { ultra: [river.geometry, swamp.geometry] };
+  let current = 'ultra';
+
   return {
     group,
     river,
     swamp,
+    setQuality(name) {
+      if (!MODES[name]) name = 'super';
+      if (name === current) return;
+      current = name;
+      const mode = MODES[name];
+      built[name] ??= [buildRibbon(mode), buildSwamp(34, mode.swamp)];
+      [river.geometry, swamp.geometry] = built[name];
+      for (const mesh of [river, swamp]) {
+        mesh.material.defines.WATER_OCTAVES = mode.octaves;
+        mesh.material.needsUpdate = true;
+      }
+    },
     update(dt) {
       const level = Number.isFinite(state.riverLevel) ? state.riverLevel : 0.5;
       group.position.y = -2.4 + level;

@@ -5,10 +5,23 @@ const { smoothstep, clamp, lerp } = THREE.MathUtils;
 
 const BASE_HEIGHT = 80;
 const TOP_HEIGHT = 165;
-const NOISE_SIZE = 64;
-// Quality settings: lower both for more speed
-const RESOLUTION = 0.71; // fraction of screen width and height (0.71 = about 50% of pixels)
-const STEPS = 24;        // samples along each view ray
+const NOISE_SIZE = 96;
+// resolution: fraction of screen width and height; steps: samples along each view ray
+// lightSteps: samples toward the sun; history: share of earlier frames blended in
+const MODES = {
+  ultra: {
+    resolution: 1.0, history: 0,
+    defines: { STEPS: 96, LIGHT_STEPS: 6, LIGHT_SPREAD: '1.25', LIGHT_WEIGHT: '0.48', SKIP: 0 },
+  },
+  super: {
+    resolution: 0.5, history: 0.85,
+    defines: { STEPS: 56, LIGHT_STEPS: 4, LIGHT_SPREAD: '2.8', LIGHT_WEIGHT: '1.0', SKIP: 1 },
+  },
+  premium: {
+    resolution: 0.35, history: 0.88,
+    defines: { STEPS: 36, LIGHT_STEPS: 2, LIGHT_SPREAD: '7.0', LIGHT_WEIGHT: '3.3', SKIP: 1 },
+  },
+};
 
 // Tileable 3D noise. R = soft billowy shapes, G = fine detail.
 function createNoiseTexture() {
@@ -81,7 +94,7 @@ varying vec3 vDir;
 
 const float BASE = ${BASE_HEIGHT.toFixed(1)};
 const float TOP = ${TOP_HEIGHT.toFixed(1)};
-const int STEPS = ${STEPS};
+uniform float uFrame; // shifts the sample pattern each frame when blending
 
 float density(vec3 p, bool fine) {
   float h = (p.y - BASE) / (TOP - BASE);
@@ -114,8 +127,8 @@ void main() {
   float end = min(max(t0, t1), 1400.0);
   if (end <= start) discard;
 
-  float stepLen = clamp((end - start) / float(STEPS), 4.0, 24.0);
-  float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  float stepLen = clamp((end - start) / float(STEPS), 1.5, 14.0);
+  float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + uFrame * 0.618034);
   float t = start + stepLen * jitter;
 
   float c = dot(dir, uSunDir);
@@ -123,15 +136,31 @@ void main() {
 
   vec3 light = vec3(0.0);
   float trans = 1.0;
+  int empty = 0;
+  float stride = 1.0;
   for (int i = 0; i < STEPS; i++) {
     if (t > end || trans < 0.02) break;
     vec3 p = cameraPosition + dir * t;
     float d = density(p, true);
+    #if SKIP == 1
+      if (d > 0.001 && stride > 1.0) {
+        // reached a cloud while striding: step back and sample it finely
+        t -= stepLen * (stride - 1.0);
+        stride = 1.0;
+        empty = 0;
+        continue;
+      }
+      empty = d > 0.001 ? 0 : empty + 1;
+      stride = empty > 3 ? 2.0 : 1.0;
+    #endif
     if (d > 0.001) {
       // how much cloud lies between this point and the sun
       float shadow = 0.0;
-      for (int j = 1; j <= 2; j++) {
-        shadow += density(p + uSunDir * (float(j * j) * 7.0), false) * float(j) * 3.3;
+      for (int j = 1; j <= LIGHT_STEPS; j++) {
+        shadow += density(p + uSunDir * (float(j * j) * LIGHT_SPREAD), true) * float(j) * LIGHT_WEIGHT;
+        #if SKIP == 1
+          if (shadow > 9.0) break; // already fully shaded
+        #endif
       }
       float direct = exp(-shadow * 0.45);
       float h = (p.y - BASE) / (TOP - BASE);
@@ -141,7 +170,7 @@ void main() {
       light += trans * a * col;
       trans *= 1.0 - a;
     }
-    t += stepLen;
+    t += stepLen * stride;
   }
 
   // fade into the horizon
@@ -165,31 +194,82 @@ void main() {
 }
 `;
 
+// Blends each new cloud image with earlier ones, following the camera's rotation
+const blendShader = /* glsl */ `
+uniform sampler2D uCurrent;
+uniform sampler2D uHistory;
+uniform mat4 uPrevViewProjection;
+uniform vec2 uTexel;
+uniform float uBlend;
+varying vec3 vDir;
+void main() {
+  vec2 uv = gl_FragCoord.xy * uTexel;
+  vec4 now = texture2D(uCurrent, uv);
+  // where this part of the sky was on screen in the previous frame
+  vec4 clip = uPrevViewProjection * vec4(cameraPosition + normalize(vDir) * 350.0, 1.0);
+  vec2 before = clip.xy / clip.w * 0.5 + 0.5;
+  float keep = uBlend;
+  if (clip.w <= 0.0 || any(lessThan(before, vec2(0.0))) || any(greaterThan(before, vec2(1.0)))) keep = 0.0;
+  // limit old colours to the range found nearby now, which prevents ghost trails
+  vec4 low = now, high = now;
+  for (int x = -1; x <= 1; x++) {
+    for (int y = -1; y <= 1; y++) {
+      vec4 n = texture2D(uCurrent, uv + vec2(float(x), float(y)) * uTexel);
+      low = min(low, n);
+      high = max(high, n);
+    }
+  }
+  gl_FragColor = mix(now, clamp(texture2D(uHistory, before), low, high), keep);
+}
+`;
+
 export function createClouds(scene) {
   const uniforms = {
     uNoise: { value: createNoiseTexture() },
     uCover: { value: 0.5 },
     uOffset: { value: new THREE.Vector2() },
     uMorph: { value: 0 },
+    uFrame: { value: 0 },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) },
     uSunColor: { value: new THREE.Color() },
     uAmbientTop: { value: new THREE.Color() },
     uAmbientBottom: { value: new THREE.Color() },
   };
 
-  // 1) clouds are ray-marched into a small off-screen image
-  const target = new THREE.WebGLRenderTarget(1, 1, {
+  // 1) clouds are ray-marched into an off-screen image
+  const createTarget = () => new THREE.WebGLRenderTarget(1, 1, {
     type: THREE.HalfFloatType, depthBuffer: false,
   });
+  const target = createTarget();
+  let history = [createTarget(), createTarget()]; // used when blending frames
+  let mode = MODES.super;
+  let frame = 0;
+  let fresh = true; // true when there is no usable earlier image
   const shell = new THREE.SphereGeometry(900, 32, 24);
   const marcher = new THREE.Mesh(shell, new THREE.ShaderMaterial({
-    uniforms, vertexShader, fragmentShader,
+    uniforms, vertexShader, fragmentShader, defines: { ...mode.defines },
     side: THREE.BackSide, blending: THREE.NoBlending,
     depthTest: false, depthWrite: false, fog: false,
   }));
   marcher.frustumCulled = false;
   const cloudScene = new THREE.Scene();
   cloudScene.add(marcher);
+
+  const blend = {
+    uCurrent: { value: target.texture },
+    uHistory: { value: null },
+    uPrevViewProjection: { value: new THREE.Matrix4() },
+    uTexel: { value: new THREE.Vector2() },
+    uBlend: { value: 0 },
+  };
+  const blender = new THREE.Mesh(shell, new THREE.ShaderMaterial({
+    uniforms: blend, vertexShader, fragmentShader: blendShader,
+    side: THREE.BackSide, blending: THREE.NoBlending,
+    depthTest: false, depthWrite: false, fog: false,
+  }));
+  blender.frustumCulled = false;
+  const blendScene = new THREE.Scene();
+  blendScene.add(blender);
 
   // 2) that image is then stretched over the sky, behind the terrain
   const screen = { uClouds: { value: target.texture }, uScreen: { value: new THREE.Vector2(1, 1) } };
@@ -207,7 +287,14 @@ export function createClouds(scene) {
     if (previous) screen.uScreen.value.set(previous.width, previous.height);
     else renderer.getDrawingBufferSize(screen.uScreen.value);
     const { x, y } = screen.uScreen.value;
-    target.setSize(Math.max(1, Math.round(x * RESOLUTION)), Math.max(1, Math.round(y * RESOLUTION)));
+    const width = Math.max(1, Math.round(x * mode.resolution));
+    const height = Math.max(1, Math.round(y * mode.resolution));
+    if (target.width !== width || target.height !== height) {
+      [target, ...history].forEach((t) => t.setSize(width, height));
+      fresh = true;
+    }
+    frame = (frame + 1) % 64;
+    uniforms.uFrame.value = mode.history ? frame : 0;
 
     const xr = renderer.xr.enabled;
     const shadows = renderer.shadowMap.autoUpdate;
@@ -222,6 +309,22 @@ export function createClouds(scene) {
     renderer.setRenderTarget(target);
     renderer.render(cloudScene, camera);
 
+    if (mode.history) {
+      const [older, next] = history;
+      blend.uHistory.value = older.texture;
+      blend.uTexel.value.set(1 / width, 1 / height);
+      blend.uBlend.value = fresh ? 0 : mode.history;
+      renderer.setRenderTarget(next);
+      renderer.render(blendScene, camera);
+      blend.uPrevViewProjection.value
+        .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      screen.uClouds.value = next.texture;
+      history = [next, older];
+      fresh = false;
+    } else {
+      screen.uClouds.value = target.texture;
+    }
+
     renderer.setRenderTarget(previous);
     renderer.setClearColor(clearColor, alpha);
     renderer.autoClear = autoClear;
@@ -235,6 +338,13 @@ export function createClouds(scene) {
   const BOTTOM = { day: C('#6c7f99'), dusk: C('#5a4456'), night: C('#05080f') };
 
   return {
+    setQuality(name) {
+      mode = MODES[name] ?? MODES.super;
+      Object.assign(marcher.material.defines, mode.defines);
+      marcher.material.needsUpdate = true;
+      fresh = true;
+    },
+
     update(dt) {
       const y = Math.sin(((state.hour - 6) / 24) * Math.PI * 2);
       const night = 1 - smoothstep(y, -0.2, 0.02);
@@ -256,6 +366,13 @@ export function createClouds(scene) {
       uniforms.uAmbientBottom.value.copy(BOTTOM.day).lerp(BOTTOM.dusk, dusk)
         .lerp(BOTTOM.night, night).multiplyScalar(overcast);
       uniforms.uCover.value = cover;
+
+      // lightning lights up the clouds from within
+      const flash = (state.flash || 0) * 2.5;
+      uniforms.uAmbientTop.value.r += flash * 0.75;
+      uniforms.uAmbientTop.value.g += flash * 0.82;
+      uniforms.uAmbientTop.value.b += flash;
+      uniforms.uAmbientBottom.value.addScalar(flash * 0.5);
 
       // follows wind changes smoothly, without the pattern jumping
       const { speed, direction } = state.wind;
