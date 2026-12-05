@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { height } from './terrain.js';
 import { state } from './state.js';
+import { daylight, weatherPresence } from './birdlife.js';
 
 // ---- Step 7: birds (v2) ----------------------------------------------------
 // Five species with their own size, wing shape, colour, flight style and
@@ -11,7 +12,8 @@ import { state } from './state.js';
 // storms, at night and in winter.
 
 const CENTER = { x: 0, z: -20 }; // middle of the area birds roam
-const ROAM = 120;                // roam radius: raise if you want them further out
+const ROAM = 210;                // roam radius: raise if you want them further out
+const KEEP_APART = 60;           // distance flocks try to keep from each other
 
 const SPECIES = [
   { name: 'finch',   groups: [7, 5],    len: 1.3, span: 2.2, chord: 1.0,
@@ -38,6 +40,7 @@ const SPECIES = [
 
 const COUNT = SPECIES.reduce((n, s) => n + s.groups.reduce((a, b) => a + b, 0), 0);
 
+const FLOCKS = SPECIES.reduce((n, s) => n + s.groups.length, 0);
 const TAU = Math.PI * 2;
 const BASE_LEN = 1.36; // tail tip to beak tip of the unit bird geometry
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -186,14 +189,28 @@ export function createBirds(scene) {
   const birds = [];
   const levels = SPECIES.map(() => 1); // 0..1 share of each species currently out
 
+  // Distance from a point to the nearest other flock, or to where it is heading
+  function crowding(g, x, z) {
+    let nearest = Infinity;
+    for (const o of groups) {
+      if (o === g) continue;
+      nearest = Math.min(nearest, Math.hypot(o.x - x, o.z - z), Math.hypot(o.tx - x, o.tz - z));
+    }
+    return nearest;
+  }
+
+  // Try several random places and head for the emptiest one
   function pickTarget(g) {
     const sp = g.sp;
-    for (let tries = 0; tries < 6; tries++) {
+    let best = -Infinity;
+    for (let tries = 0; tries < 12; tries++) {
       const a = rand(0, TAU);
-      const r = ROAM * 0.9 * Math.sqrt(Math.random());
-      g.tx = CENTER.x + Math.cos(a) * r;
-      g.tz = CENTER.z + Math.sin(a) * r;
-      if (Math.hypot(g.tx - g.x, g.tz - g.z) > 45) break;
+      const r = ROAM * 0.92 * Math.sqrt(Math.random());
+      const x = CENTER.x + Math.cos(a) * r;
+      const z = CENTER.z + Math.sin(a) * r;
+      const score = Math.min(crowding(g, x, z), 150)
+        - (Math.hypot(x - g.x, z - g.z) < 60 ? 100 : 0) + rand(0, 30);
+      if (score > best) { best = score; g.tx = x; g.tz = z; }
     }
     g.timer = rand(14, 28);
     g.agl = rand(sp.agl[0], sp.agl[1]);
@@ -207,7 +224,9 @@ export function createBirds(scene) {
       .sort(() => Math.random() - 0.5);
     let k = 0;
     sp.groups.forEach((size) => {
-      const a = rand(0, TAU), r = ROAM * 0.8 * Math.sqrt(Math.random());
+      // golden-angle spiral: starting places are spread evenly over the area
+      const n = groups.length;
+      const a = n * 2.39996, r = ROAM * 0.9 * Math.sqrt((n + 0.5) / FLOCKS);
       const g = {
         sp, members: [], mode: 'travel', dir: 1, timer: 0,
         x: CENTER.x + Math.cos(a) * r, z: CENTER.z + Math.sin(a) * r,
@@ -254,12 +273,10 @@ export function createBirds(scene) {
 
     // ---- which species are out right now ------------------------------------
     const winter = state.season === 'winter';
-    const stormy = state.rain > 0.6 || state.cloudCover > 0.85;
-    const night = state.hour < 6 || state.hour > 18;
+    const light = daylight(state.hour);
     SPECIES.forEach((sp, si) => {
-      let t = 1;
-      if (winter) t = sp.winter;
-      if (stormy || night) t = 0;
+      const season = winter ? sp.winter : 1;
+      const t = season * light * weatherPresence(sp.name, state);
       levels[si] += (t - levels[si]) * dt * 0.3;
     });
 
@@ -295,6 +312,17 @@ export function createBirds(scene) {
           g.theta += clamp(diff, -m, m);
         }
       }
+      // veer away from a flock that comes too close
+      for (const o of groups) {
+        if (o === g) continue;
+        const ax = g.x - o.x, az = g.z - o.z;
+        const d = Math.hypot(ax, az);
+        if (d >= KEEP_APART) continue;
+        const away = wrapPi(Math.atan2(az, ax) - g.theta);
+        const m = sp.turn * 2.5 * (1 - d / KEEP_APART) * dt;
+        g.theta += clamp(away, -m, m);
+      }
+
       // soft boundary: turn back toward the middle
       const rx = g.x - CENTER.x, rz = g.z - CENTER.z;
       if (Math.hypot(rx, rz) > ROAM) {

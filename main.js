@@ -13,6 +13,8 @@ import { createVegetation } from './vegetation.js';
 import { createClouds } from './clouds.js';
 import { createPrecipitation } from './precipitation.js';
 import { createBirds } from './birds.js';
+import { createAudio } from './audio.js';
+import { createSurroundings, createGroundGuard } from './surroundings.js';
 
 const scene = new THREE.Scene();
 
@@ -39,6 +41,9 @@ scene.add(lights.hemi, lights.dir, lights.moon, lights.stars);
 const updateSky = createSky(scene);
 const terrain = createTerrain();
 scene.add(terrain);
+const surroundings = createSurroundings(terrain);
+scene.add(surroundings);
+const keepAboveGround = createGroundGuard(camera, controls.target, [terrain, surroundings]);
 const water = createWater();
 scene.add(water.group);
 
@@ -184,11 +189,51 @@ function updateUI() {
   el('d-snowDepth').textContent = state.snowDepth.toFixed(2);
 }
 
+/* ---------- Sound ---------- */
+const audio = createAudio(camera);
+const soundButton = el('soundToggle');
+const volumeSlider = el('volume');
+
+const showSound = () => {
+  if (soundButton) soundButton.textContent = audio.enabled ? 'Sound: on' : 'Sound: off';
+};
+
+soundButton?.addEventListener('click', () => {
+  // if the browser is still holding the sound back, this click starts it
+  audio.setEnabled(!(audio.enabled && audio.running));
+  showSound();
+});
+
+// On by default. Browsers may block audio until the first click or key press.
+audio.setEnabled(true);
+showSound();
+
+const unlockEvents = ['pointerup', 'keydown'];
+function unlock(event) {
+  if (event.target === soundButton) return; // the button handles itself
+  unlockEvents.forEach((type) => window.removeEventListener(type, unlock, true));
+  if (audio.enabled) audio.setEnabled(true);
+}
+unlockEvents.forEach((type) => window.addEventListener(type, unlock, true));
+
+volumeSlider?.addEventListener('input', (e) => audio.setVolume(parseFloat(e.target.value)));
+
 const clock = new THREE.Clock();
 
 // Gentle daily camera swing around the view target, initialised from the
 // starting hour so it never jumps on first frame.
 let lastSwing = Math.sin((state.hour / 24) * Math.PI * 2) * 0.2;
+
+// One failing part is reported once and no longer freezes the whole simulation
+const reported = new Set();
+function safely(name, run) {
+  try {
+    run();
+  } catch (error) {
+    if (!reported.has(name)) console.error(`${name} failed on day ${state.day} (${state.season})`, error);
+    reported.add(name);
+  }
+}
 
 function animate() {
   requestAnimationFrame(animate);
@@ -203,18 +248,21 @@ function animate() {
     .add(controls.target);
   lastSwing = swing;
   controls.update();
+  keepAboveGround();
 
   // lights and sky before clouds, which read the sun direction and lightning
   updateLights(state.hour, camera, lights, state.cloudCover, dt);
   updateSky(state.hour, sunPosition, camera);
+  audio.update(dt); // after the lights, so thunder follows each flash
 
-  water.update(dt);
+  safely('water', () => water.update(dt));
   terrain.userData.whiteUniform.value =
     THREE.MathUtils.smoothstep(state.snowDepth, 0, 1.2);
-  veg.update(dt);
-  clouds.update(dt);
-  precipitation.update(dt);
-  birds.update(dt);
+  surroundings.userData.whiteUniform.value = terrain.userData.whiteUniform.value;
+  safely('veg', () => veg.update(dt));
+  safely('clouds', () => clouds.update(dt));
+  safely('precipitation', () => precipitation.update(dt));
+  safely('birds', () => birds.update(dt));
   updateUI();
 
   updateReflections(dt);
