@@ -93,6 +93,34 @@ function createSkinTextures() {
     }
   }
 
+  // Layered natural pigment mottling: irregular patches break up the tiled look.
+  for (let i = 0; i < 620; i++) {
+    const x = hash(i * 7.31 + 2.1) * size;
+    const y = hash(i * 13.17 + 8.4) * size;
+    const r = 2 + hash(i * 3.91) * 19;
+    const alpha = 0.025 + hash(i * 9.73) * 0.075;
+    cCtx.fillStyle = i % 3 === 0
+      ? `rgba(48,42,31,${alpha})`
+      : `rgba(238,224,190,${alpha * 0.8})`;
+    cCtx.beginPath();
+    cCtx.ellipse(x, y, r * (0.7 + hash(i) * 0.8), r * 0.45, hash(i + 1) * TAU, 0, TAU);
+    cCtx.fill();
+  }
+
+  // Fine pores and small scale highlights give close-up surfaces a less plastic finish.
+  for (let i = 0; i < 5200; i++) {
+    const x = hash(i * 17.13 + 4) * size;
+    const y = hash(i * 29.71 + 9) * size;
+    const r = 0.35 + hash(i * 5.7) * 1.25;
+    const a = 0.08 + hash(i * 11.9) * 0.2;
+    cCtx.fillStyle = `rgba(35,31,25,${a})`;
+    cCtx.beginPath();
+    cCtx.arc(x, y, r, 0, TAU);
+    cCtx.fill();
+    bCtx.fillStyle = `rgba(25,25,25,${0.12 + a * 0.35})`;
+    bCtx.fillRect(x, y, 1.2, 1.2);
+  }
+
   // Subtle vertical skin fold wrinkles
   for (let i = 0; i < 42; i++) {
     const wx = hash(i * 11.3) * size;
@@ -157,15 +185,15 @@ const matSolid = new THREE.MeshStandardMaterial({
   vertexColors: true,
   map: skinMap,
   bumpMap: skinBump,
-  bumpScale: 0.065,
-  roughness: 0.84,
+  bumpScale: 0.095,
+  roughness: 0.91,
   metalness: 0.01,
 });
 
 const matHorn = new THREE.MeshStandardMaterial({
   vertexColors: true,
-  roughness: 0.45,
-  metalness: 0.04,
+  roughness: 0.58,
+  metalness: 0.0,
 });
 
 const matEye = new THREE.MeshStandardMaterial({
@@ -478,15 +506,27 @@ function makeEyePair(x, y, z, radius = 0.085, irisColor = 0xd99b26) {
   const irisMat = matEye.clone();
   irisMat.color.setHex(irisColor);
 
+  g.userData.blinkMeshes = [];
   for (const s of [1, -1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(radius, 12, 10), irisMat);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(radius, 16, 12), irisMat);
     eye.position.set(x, y, s * z);
     const pupil = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.52, 8, 8), matPupil);
     pupil.scale.set(0.7, 1.15, 0.55);
     pupil.position.set(x + radius * 0.15, y, s * (z + radius * 0.68));
     g.add(eye, pupil);
+    g.userData.blinkMeshes.push(eye, pupil);
   }
   return g;
+}
+
+// Smooth eyelid blink envelope. Eyes remain independent of head motion and
+// close briefly rather than shrinking permanently or popping between frames.
+function animateEyePair(pair, t, seed = 0, alert = 0) {
+  if (!pair?.userData?.blinkMeshes) return;
+  const cycle = (t + seed * 0.173) % 4.7;
+  const blink = cycle > 4.48 ? Math.sin(((cycle - 4.48) / 0.22) * Math.PI) : 0;
+  const scaleY = 1 - blink * (0.88 - alert * 0.18);
+  for (const eye of pair.userData.blinkMeshes) eye.scale.y = scaleY;
 }
 
 // ---------------------------------------------------------------------------
@@ -627,7 +667,8 @@ function buildSauropod() {
   const headMesh = new THREE.Mesh(headGeo, matSolid);
   headMesh.castShadow = true;
   headPivot.add(headMesh);
-  headPivot.add(makeEyePair(0.45, 0.14, 0.25, 0.065, 0xd49b2a));
+  const eyes = makeEyePair(0.45, 0.14, 0.25, 0.065, 0xd49b2a);
+  headPivot.add(eyes);
 
   // Seamless continuous whip tail (10.5m long, tapering to a fine tip)
   const tailRoot = new THREE.Group();
@@ -698,6 +739,7 @@ function buildSauropod() {
     const ph = c.phase;
     const t = c.t;
     const awake = 1 - c.cr;
+    animateEyePair(eyes, t, c.phSeed, c.alert);
 
     // Breathing ribcage expansion
     const breath = Math.sin(t * 1.9 + c.phSeed) * (0.022 + 0.015 * m);
@@ -712,12 +754,16 @@ function buildSauropod() {
 
       l.hipPivot.rotation.z = hipSwing + c.cr * (l.front ? 0.55 : -0.45);
       l.kneePivot.rotation.z = kneeBend;
-      l.anklePivot.rotation.z = -(l.hipPivot.rotation.z + l.kneePivot.rotation.z);
+      // Toe-off and heel recovery: the foot levels during stance, then rolls
+      // forward as the leg swings through instead of moving as a rigid paddle.
+      l.anklePivot.rotation.z = -(l.hipPivot.rotation.z + l.kneePivot.rotation.z) -
+        (lift > 0.05 ? 0.16 * lift * m : -0.07 * m);
       l.hipPivot.position.y = l.baseY + lift * 0.14 * m - c.cr * 1.55;
     }
 
     body.position.y = -c.cr * 1.55 + Math.abs(Math.sin(ph)) * 0.055 * m + breath * 0.4;
     body.rotation.x = Math.sin(ph) * 0.025 * m;
+    body.rotation.z = Math.sin(ph * 2 + c.phSeed) * 0.012 * m;
 
     // Continuous spline-deformed neck & head tracking
     const neckPitchBase = lerp(lerp(0.05, -0.62, c.gr), -0.48, c.cr) + c.alert * 0.14 * awake;
@@ -903,7 +949,8 @@ function buildTrike() {
   const hornsMesh = new THREE.Mesh(mergeGeometries(hornGeos, false), matHorn);
   hornsMesh.castShadow = true;
   head.add(hornsMesh);
-  head.add(makeEyePair(0.76, 0.14, 0.52, 0.07, 0xc98b24));
+  const eyes = makeEyePair(0.76, 0.14, 0.52, 0.07, 0xc98b24);
+  head.add(eyes);
 
   // 4 Articulated Muscular Legs
   const hipY = 1.72;
@@ -936,6 +983,7 @@ function buildTrike() {
     const ph = c.phase;
     const t = c.t;
     const awake = 1 - c.cr;
+    animateEyePair(eyes, t, c.phSeed, c.alert);
 
     const breath = Math.sin(t * 2.2 + c.phSeed) * (0.025 + 0.02 * m);
     torsoMesh.scale.set(1, 1 + breath, 1 + breath * 1.1);
@@ -945,20 +993,24 @@ function buildTrike() {
       const lift = Math.max(0, Math.cos(ph + l.off));
       l.hipPivot.rotation.z = s * 0.4 * m + c.cr * (l.front ? 0.5 : -0.45);
       l.kneePivot.rotation.z = -lift * 0.52 * m - c.cr * 0.95;
-      l.anklePivot.rotation.z = -(l.hipPivot.rotation.z + l.kneePivot.rotation.z);
+      l.anklePivot.rotation.z = -(l.hipPivot.rotation.z + l.kneePivot.rotation.z) -
+        (lift > 0.05 ? 0.13 * lift * m : -0.06 * m);
       l.hipPivot.position.y = l.baseY + lift * 0.11 * m - c.cr * 0.72;
     }
 
     body.position.y = -c.cr * 0.72 + Math.abs(Math.sin(ph)) * 0.045 * m + breath * 0.3;
     body.rotation.x = Math.sin(ph) * 0.03 * m;
+    body.rotation.z = Math.sin(ph * 2 + c.phSeed) * 0.018 * m;
 
     head.rotation.z =
       lerp(lerp(-0.05, -0.78, c.gr), -0.45, c.cr) +
       c.alert * 0.14 * awake +
+      c.reaction * 0.08 * awake +
       Math.sin(ph * 2) * 0.035 * m +
       Math.sin(t * 2.8 + c.phSeed) * 0.04 * c.gr * awake;
     head.rotation.y =
-      (Math.sin(t * 0.55 + c.phSeed) * 0.09 + Math.sin(t * 1.5 + c.phSeed) * 0.14 * c.alert) * awake;
+      (Math.sin(t * 0.55 + c.phSeed) * 0.09 + Math.sin(t * 1.5 + c.phSeed) * 0.14 * c.alert +
+        Math.sin(t * 0.8 + c.phSeed) * 0.18 * (c.reaction ?? 0)) * awake;
 
     deformTail(
       (u) => -0.06 * u,
@@ -1041,7 +1093,8 @@ function buildRex() {
     browGeos.push(brow);
   }
   head.add(new THREE.Mesh(mergeGeometries(browGeos, false), matSolid));
-  head.add(makeEyePair(0.75, 0.24, 0.39, 0.075, 0xe8a825));
+  const eyes = makeEyePair(0.75, 0.24, 0.39, 0.075, 0xe8a825);
+  head.add(eyes);
 
   // Upper teeth row
   const upperTeeth = [];
@@ -1169,6 +1222,7 @@ function buildRex() {
     const ph = c.phase;
     const t = c.t;
     const awake = 1 - c.cr;
+    animateEyePair(eyes, t, c.phSeed, c.alert);
 
     const breath = Math.sin(t * 2.4 + c.phSeed) * (0.028 + 0.02 * m);
     torsoMesh.scale.set(1, 1 + breath, 1 + breath * 1.1);
@@ -1178,7 +1232,8 @@ function buildRex() {
       const lift = Math.max(0, Math.cos(ph + l.off));
       l.hipPivot.rotation.z = 0.42 + s * 0.44 * m + c.cr * 0.6;
       l.kneePivot.rotation.z = -0.86 - lift * 0.58 * m - c.cr * 0.85;
-      l.anklePivot.rotation.z = -(l.hipPivot.rotation.z + l.kneePivot.rotation.z);
+      l.anklePivot.rotation.z = -(l.hipPivot.rotation.z + l.kneePivot.rotation.z) -
+        (lift > 0.05 ? 0.2 * lift * m : -0.09 * m);
       l.hipPivot.position.y = l.baseY + lift * 0.16 * m - c.cr * 1.88;
     }
 
@@ -1345,7 +1400,8 @@ function buildPtero() {
   const crestMesh = new THREE.Mesh(crestGeo, matSolid);
   crestMesh.castShadow = true;
   root.add(crestMesh);
-  root.add(makeEyePair(1.86, 0.42, 0.13, 0.045, 0xe0a526));
+  const eyes = makeEyePair(1.86, 0.42, 0.13, 0.045, 0xe0a526);
+  root.add(eyes);
 
   const legsG = [];
   for (const sz of [1, -1]) {
@@ -1416,7 +1472,7 @@ function buildPtero() {
     wings.push({ s, inner, outer });
   }
 
-  return { root, wings, legsG };
+  return { root, wings, legsG, eyes };
 }
 
 // ---------------------------------------------------------------------------
@@ -1556,34 +1612,62 @@ export function createDinosaurs(scene) {
       }
     }
 
+    c.stimulus = damp(c.stimulus ?? 0, 0, 1.35, dt);
     const alertTarget = sleepy
-      ? 0
-      : clamp(threat + (env.storm ? 0.55 : env.rain * 0.25), 0, 1);
+      ? c.stimulus * 0.65
+      : clamp(threat + (env.storm ? 0.55 : env.rain * 0.25) + c.stimulus, 0, 1);
     c.alert = damp(c.alert, alertTarget, 3.2, dt);
+    c.threatAngle = threat > 0.02 ? Math.atan2(threatDz, threatDx) : c.threatAngle ?? c.theta;
+    c.reaction = damp(c.reaction ?? 0, threat, threat > (c.reaction ?? 0) ? 4.5 : 1.4, dt);
 
     if (c.mode === 'walk') {
       c.walkT -= dt;
       const dist = Math.hypot(c.tx - c.x, c.tz - c.z);
       if (sleepy || env.storm) beginIdle(c, 3);
-      else if (dist < 4 + sp.radius * 0.3 || c.walkT <= 0) beginIdle(c);
+      else if ((c.stalking && dist < 13) || dist < 4 + sp.radius * 0.3 || c.walkT <= 0) {
+        c.stalking = false;
+        c.fleeing = false;
+        beginIdle(c);
+      }
     } else {
       c.idleT -= dt;
       c.idleClock += dt;
       if (sleepy) {
         c.idleT = Math.max(c.idleT, 1);
-      } else if (sp.name !== 'rex' && threat > 0.65 && !env.storm && Math.random() < dt * 0.6) {
+      } else if (sp.name !== 'rex' && threat > 0.58 && !env.storm && c.alert > 0.62) {
         const fleeAngle = Math.atan2(threatDz, threatDx);
         const fx = c.x + Math.cos(fleeAngle) * 24;
         const fz = c.z + Math.sin(fleeAngle) * 24;
         if (valid(fx, fz, sp)) {
           c.tx = fx;
           c.tz = fz;
-          c.walkT = 14;
+          c.walkT = sp.name === 'triceratops' ? 9 : 14;
           c.mode = 'walk';
+          c.fleeing = true;
         }
       } else if (c.idleT <= 0) {
         if (!env.storm && pickTarget(c)) c.mode = 'walk';
         else c.idleT = rand(2, 5);
+      }
+    }
+
+    // Predator awareness: the rex notices nearby herbivores and can slowly
+    // approach them; it does not teleport or instantly sprint across the map.
+    if (sp.name === 'rex' && !sleepy && !env.storm && c.mode === 'idle') {
+      let prey = null;
+      let preyDist = 34;
+      for (const other of walkers) {
+        if (other === c || other.sp.name === 'rex') continue;
+        const d = Math.hypot(other.x - c.x, other.z - c.z);
+        if (d < preyDist) { prey = other; preyDist = d; }
+      }
+      if (prey && c.idleClock > 2.5) {
+        c.alert = Math.max(c.alert, 0.28);
+        c.tx = prey.x;
+        c.tz = prey.z;
+        c.walkT = clamp(preyDist / (sp.speed * 0.55), 3, 16);
+        c.mode = 'walk';
+        c.stalking = true;
       }
     }
 
@@ -1614,6 +1698,7 @@ export function createDinosaurs(scene) {
       const urgency = sp.name !== 'rex' && threat > 0.5 ? 1.2 : 1.0;
       targetSpeed =
         sp.speed *
+        (c.stalking ? 0.58 : c.fleeing ? 1.18 : 1) *
         c.sv *
         weatherFactor *
         urgency *
@@ -1756,6 +1841,7 @@ export function createDinosaurs(scene) {
 
   function stepFlier(p, dt, env) {
     const wings = p.rig.wings;
+    animateEyePair(p.rig.eyes, clock, p.ph, p.mode === 'perch' ? 0 : 0.2);
 
     const wantPerch = env.light < 0.25 || env.storm;
     const perching = p.intent === 'perch';
@@ -1958,7 +2044,36 @@ export function createDinosaurs(scene) {
     for (const p of fliers) stepFlier(p, dt, env);
   }
 
-  const api = { group, walkers, fliers, events, update };
+  function stimulate(position, radius = 28, intensity = 1, kind = 'disturbance') {
+    if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.z)) return;
+    for (const c of walkers) {
+      const dx = c.x - position.x;
+      const dz = c.z - position.z;
+      const d = Math.hypot(dx, dz);
+      if (d > radius) continue;
+      const strength = clamp(intensity * (1 - d / radius), 0, 1);
+      c.stimulus = Math.max(c.stimulus ?? 0, strength);
+      c.alert = Math.max(c.alert, strength);
+      c.reaction = Math.max(c.reaction ?? 0, strength);
+      c.threatAngle = Math.atan2(dz, dx);
+      if (kind === 'attack' && c.sp.name !== 'rex' && strength > 0.35) {
+        const a = Math.atan2(dz, dx);
+        const tx = c.x + Math.cos(a) * 28;
+        const tz = c.z + Math.sin(a) * 28;
+        if (valid(tx, tz, c.sp)) {
+          c.tx = tx; c.tz = tz; c.walkT = 12; c.mode = 'walk'; c.fleeing = true;
+        }
+      }
+    }
+    for (const f of fliers) {
+      const d = Math.hypot(f.x - position.x, f.z - position.z);
+      if (d < radius * 1.25 && f.mode === 'perch') {
+        f.intent = 'fly'; f.mode = 'fly'; f.perch = null; pickFlightTarget(f);
+      }
+    }
+  }
+
+  const api = { group, walkers, fliers, events, update, stimulate };
   update(0.016);
   return api;
 }
