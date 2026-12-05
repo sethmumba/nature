@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { state, update } from './state.js';
 import { sunPosition, createLights, updateLights } from './lights.js';
 import { createSky } from './sky.js';
@@ -12,14 +16,16 @@ import { createBirds } from './birds.js';
 
 const scene = new THREE.Scene();
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.5;
+renderer.toneMappingExposure = 0.6;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
 
-const { camera, controls } = createCamera(document.body);
+const { camera, controls } = createCamera(renderer.domElement);
 camera.far = 3000;
 camera.position.set(0, 28, 120);
 camera.updateProjectionMatrix();
@@ -42,6 +48,60 @@ console.log('vegetation counts:', veg.counts);
 const clouds = createClouds(scene);
 const precipitation = createPrecipitation(scene, camera);
 const birds = createBirds(scene);
+
+/* ---------- Shadows ---------- */
+scene.traverse((obj) => {
+  if (!obj.isMesh) return;
+  const materials = [].concat(obj.material);
+  const lit = materials.some((m) =>
+    m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial);
+  if (!lit) return;
+  obj.receiveShadow = true;
+  obj.castShadow = materials.every((m) => !m.transparent);
+});
+
+/* ---------- Sky reflections on the water ---------- */
+const envScene = new THREE.Scene();
+const updateEnvSky = createSky(envScene);
+const envCamera = new THREE.PerspectiveCamera();
+const pmrem = new THREE.PMREMGenerator(renderer);
+let envTarget = null;
+let envAge = Infinity;
+
+function updateReflections(dt) {
+  envAge += dt;
+  if (envAge < 0.5) return; // twice a second is enough for a slowly changing sky
+  envAge = 0;
+  updateEnvSky(state.hour, sunPosition, envCamera);
+  const next = pmrem.fromScene(envScene, 0, 0.1, 1200);
+  for (const mesh of [water.river, water.swamp]) {
+    const first = !mesh.material.envMap;
+    mesh.material.envMap = next.texture;
+    if (first) mesh.material.needsUpdate = true;
+  }
+  envTarget?.dispose();
+  envTarget = next;
+}
+
+/* ---------- Post-processing: anti-aliasing, bloom, tone mapping ---------- */
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, {
+  type: THREE.HalfFloatType, samples: 4,
+}));
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(
+  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  0.35, // strength
+  0.5,  // radius
+  1.05, // threshold: only very bright things glow
+);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+function resizeComposer() {
+  composer.setPixelRatio(renderer.getPixelRatio());
+  composer.setSize(window.innerWidth, window.innerHeight);
+}
+resizeComposer();
 
 const el = (id) => document.getElementById(id);
 
@@ -134,7 +194,21 @@ function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.1);
   update(dt);
-    water.update(dt);
+
+  // Camera swing: rotate the camera position around the target once per day.
+  // Done first, so the sky and weather use this frame's camera position.
+  const swing = Math.sin((state.hour / 24) * Math.PI * 2) * 0.2;
+  camera.position.sub(controls.target)
+    .applyAxisAngle(camera.up, swing - lastSwing)
+    .add(controls.target);
+  lastSwing = swing;
+  controls.update();
+
+  // lights and sky before clouds, which read the sun direction and lightning
+  updateLights(state.hour, camera, lights, state.cloudCover, dt);
+  updateSky(state.hour, sunPosition, camera);
+
+  water.update(dt);
   terrain.userData.whiteUniform.value =
     THREE.MathUtils.smoothstep(state.snowDepth, 0, 1.2);
   veg.update(dt);
@@ -142,18 +216,9 @@ function animate() {
   precipitation.update(dt);
   birds.update(dt);
   updateUI();
-  updateLights(state.hour, camera, lights, state.cloudCover, dt);
-  updateSky(state.hour, sunPosition, camera);
 
-  // Camera swing: rotate the camera position around the target once per day.
-  const swing = Math.sin((state.hour / 24) * Math.PI * 2) * 0.2;
-  camera.position.sub(controls.target)
-    .applyAxisAngle(camera.up, swing - lastSwing)
-    .add(controls.target);
-  lastSwing = swing;
-
-  controls.update();
-  renderer.render(scene, camera);
+  updateReflections(dt);
+  composer.render();
 }
 animate();
 
@@ -161,4 +226,5 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  resizeComposer();
 });

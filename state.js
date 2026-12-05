@@ -96,7 +96,9 @@ export function update(dt) {
     state.temperature = seasonTemp(state.forced.season, state.hour);
   } else {
     const nextSeason = SEASONS[(seasonIndex + 1) % SEASONS.length];
-    const seasonProgress = (state.day % DAYS_PER_SEASON) / DAYS_PER_SEASON;
+    // includes the time of day, so temperature never jumps at midnight
+    const seasonProgress =
+      ((state.day % DAYS_PER_SEASON) + state.hour / 24) / DAYS_PER_SEASON;
     state.temperature = lerpTemps(
       state.season, nextSeason, seasonProgress, state.hour);
   }
