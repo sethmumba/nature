@@ -5,13 +5,12 @@ import { state } from './state.js';
 import { daylight } from './birdlife.js';
 
 // ---- Dinosaurs ---------------------------------------------------------------
-// Walkers: 2 long-necked sauropods, 2 triceratops, 1 T. rex.
-// Flyers:  3 pterosaurs (technically not dinosaurs).
+// Walkers: 2 Brachiosaurus-style Sauropods, 2 Triceratops, 1 Tyrannosaurus rex.
+// Flyers:  3 Pteranodons.
 //
-// Walkers follow the terrain (they tilt with the slope), avoid water and steep
-// slopes, graze/scan/rest, react to weather and nearby predators/prey, lie
-// down at night, and brace in storms. Pterosaurs soar, flap, circle thermals,
-// bank into turns, and land on elevated clearings at night or in storms.
+// Built with continuous lofted anatomical meshes (cross-section rings along
+// organic spines) + vertex-deformed necks/tails + multi-jointed limbs with
+// overlapping muscle/joint capsules so there are no primitive gaps or blockiness.
 
 const CENTER = { x: 0, z: -20 };
 const ROAM = 105;
@@ -39,68 +38,87 @@ const hash = (n) => {
 };
 
 // ---------------------------------------------------------------------------
-// Procedural scale & membrane textures (zero external asset dependencies)
+// Procedural Skin, Osteoderm & Membrane Textures
 // ---------------------------------------------------------------------------
-function createScaleTextures() {
-  const size = 256;
-  const colorCanvas = document.createElement('canvas');
-  colorCanvas.width = size;
-  colorCanvas.height = size;
-  const cCtx = colorCanvas.getContext('2d');
+function createSkinTextures() {
+  const size = 512;
+  const cCanvas = document.createElement('canvas');
+  cCanvas.width = size;
+  cCanvas.height = size;
+  const cCtx = cCanvas.getContext('2d');
 
-  const bumpCanvas = document.createElement('canvas');
-  bumpCanvas.width = size;
-  bumpCanvas.height = size;
-  const bCtx = bumpCanvas.getContext('2d');
+  const bCanvas = document.createElement('canvas');
+  bCanvas.width = size;
+  bCanvas.height = size;
+  const bCtx = bCanvas.getContext('2d');
 
-  cCtx.fillStyle = '#c8c8c8';
+  cCtx.fillStyle = '#cfcfcf';
   cCtx.fillRect(0, 0, size, size);
-  bCtx.fillStyle = '#505050';
+  bCtx.fillStyle = '#555555';
   bCtx.fillRect(0, 0, size, size);
 
-  const rows = 18;
-  const cols = 18;
-  const cellW = size / cols;
-  const cellH = size / rows;
+  // Fine pebble scales + larger osteoderm tubercles + skin creases
+  const grid = 36;
+  const step = size / grid;
+  for (let y = -1; y <= grid; y++) {
+    const shift = (Math.abs(y) % 2) * step * 0.5;
+    for (let x = -1; x <= grid; x++) {
+      const n1 = hash(x * 19.1 + y * 47.7);
+      const n2 = hash(x * 53.3 + y * 13.9);
+      const cx = x * step + shift + (n1 - 0.5) * step * 0.35;
+      const cy = y * step + (n2 - 0.5) * step * 0.35;
+      const isOsteoderm = n1 > 0.88;
+      const rx = step * (isOsteoderm ? 0.62 : 0.44 + n2 * 0.14);
+      const ry = step * (isOsteoderm ? 0.58 : 0.42 + n1 * 0.14);
 
-  for (let r = -1; r <= rows; r++) {
-    const rowShift = (Math.abs(r) % 2) * (cellW * 0.5);
-    for (let c = -1; c <= cols; c++) {
-      const n = hash(r * 31.7 + c * 17.3);
-      const cx = c * cellW + rowShift + (n - 0.5) * 2.2;
-      const cy = r * cellH + (hash(r * 7.1 + c * 43.9) - 0.5) * 2.2;
-      const radX = cellW * (0.48 + n * 0.14);
-      const radY = cellH * (0.46 + (1 - n) * 0.14);
-
-      const shade = Math.floor(175 + n * 65);
-      cCtx.fillStyle = `rgb(${shade},${shade},${shade})`;
+      const lum = Math.floor(isOsteoderm ? 225 : 170 + n1 * 55);
+      cCtx.fillStyle = `rgb(${lum},${lum},${lum})`;
       cCtx.beginPath();
-      cCtx.ellipse(cx, cy, radX, radY, (n - 0.5) * 0.25, 0, TAU);
+      cCtx.ellipse(cx, cy, rx, ry, (n1 - 0.5) * 0.4, 0, TAU);
       cCtx.fill();
 
-      cCtx.strokeStyle = 'rgba(40,35,28,0.35)';
-      cCtx.lineWidth = 1.2;
+      cCtx.strokeStyle = 'rgba(30,26,20,0.42)';
+      cCtx.lineWidth = isOsteoderm ? 1.6 : 1.0;
       cCtx.stroke();
 
-      const bShade = Math.floor(130 + n * 120);
-      const grad = bCtx.createRadialGradient(cx, cy, radX * 0.1, cx, cy, radX * 1.15);
-      grad.addColorStop(0, `rgb(${bShade},${bShade},${bShade})`);
-      grad.addColorStop(1, 'rgb(45,45,45)');
+      const peak = isOsteoderm ? 245 : Math.floor(140 + n2 * 85);
+      const grad = bCtx.createRadialGradient(cx, cy, rx * 0.1, cx, cy, rx * 1.15);
+      grad.addColorStop(0, `rgb(${peak},${peak},${peak})`);
+      grad.addColorStop(0.75, 'rgb(95,95,95)');
+      grad.addColorStop(1, 'rgb(35,35,35)');
       bCtx.fillStyle = grad;
       bCtx.beginPath();
-      bCtx.ellipse(cx, cy, radX, radY, 0, 0, TAU);
+      bCtx.ellipse(cx, cy, rx, ry, 0, 0, TAU);
       bCtx.fill();
     }
   }
 
-  const map = new THREE.CanvasTexture(colorCanvas);
+  // Subtle vertical skin fold wrinkles
+  for (let i = 0; i < 42; i++) {
+    const wx = hash(i * 11.3) * size;
+    bCtx.strokeStyle = 'rgba(25,25,25,0.22)';
+    bCtx.lineWidth = 2.5;
+    bCtx.beginPath();
+    bCtx.moveTo(wx, 0);
+    bCtx.bezierCurveTo(
+      wx + Math.sin(i) * 14,
+      size * 0.33,
+      wx - Math.cos(i) * 14,
+      size * 0.66,
+      wx,
+      size
+    );
+    bCtx.stroke();
+  }
+
+  const map = new THREE.CanvasTexture(cCanvas);
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.repeat.set(4, 4);
+  map.repeat.set(6, 4);
   map.colorSpace = THREE.SRGBColorSpace;
 
-  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  const bumpMap = new THREE.CanvasTexture(bCanvas);
   bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
-  bumpMap.repeat.set(4, 4);
+  bumpMap.repeat.set(6, 4);
 
   return { map, bumpMap };
 }
@@ -112,24 +130,17 @@ function createMembraneTexture() {
   canvas.height = size;
   const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = '#d8d0c4';
+  ctx.fillStyle = '#d6c8b4';
   ctx.fillRect(0, 0, size, size);
 
-  // Subtle branching wing veins/creases
-  ctx.strokeStyle = 'rgba(70, 48, 34, 0.28)';
-  for (let i = 0; i < 16; i++) {
-    const y0 = (i / 15) * size;
-    ctx.lineWidth = i % 3 === 0 ? 2.2 : 1.1;
+  // Actinofibrils (parallel stiffening fibers in pterosaur wing membranes)
+  ctx.strokeStyle = 'rgba(75, 52, 36, 0.24)';
+  for (let i = 0; i < 48; i++) {
+    const y0 = (i / 47) * size;
+    ctx.lineWidth = i % 4 === 0 ? 1.6 : 0.8;
     ctx.beginPath();
     ctx.moveTo(0, y0);
-    ctx.bezierCurveTo(
-      size * 0.35,
-      y0 + Math.sin(i * 1.7) * 14,
-      size * 0.7,
-      y0 - Math.cos(i * 1.3) * 18,
-      size,
-      y0 + (hash(i) - 0.5) * 24
-    );
+    ctx.quadraticCurveTo(size * 0.5, y0 + Math.sin(i * 0.7) * 8, size, y0 + (hash(i) - 0.5) * 14);
     ctx.stroke();
   }
 
@@ -139,515 +150,1059 @@ function createMembraneTexture() {
   return tex;
 }
 
-const { map: scaleMap, bumpMap: scaleBump } = createScaleTextures();
+const { map: skinMap, bumpMap: skinBump } = createSkinTextures();
 const membraneTex = createMembraneTexture();
 
 const matSolid = new THREE.MeshStandardMaterial({
   vertexColors: true,
-  map: scaleMap,
-  bumpMap: scaleBump,
-  bumpScale: 0.045,
-  flatShading: false,
-  roughness: 0.82,
-  metalness: 0.02,
+  map: skinMap,
+  bumpMap: skinBump,
+  bumpScale: 0.065,
+  roughness: 0.84,
+  metalness: 0.01,
+});
+
+const matHorn = new THREE.MeshStandardMaterial({
+  vertexColors: true,
+  roughness: 0.45,
+  metalness: 0.04,
+});
+
+const matEye = new THREE.MeshStandardMaterial({
+  color: 0xd99b26,
+  roughness: 0.15,
+  metalness: 0.1,
+});
+
+const matPupil = new THREE.MeshStandardMaterial({
+  color: 0x0b0b0b,
+  roughness: 0.1,
 });
 
 const matWing = new THREE.MeshStandardMaterial({
   vertexColors: true,
   map: membraneTex,
   bumpMap: membraneTex,
-  bumpScale: 0.02,
-  flatShading: false,
+  bumpScale: 0.025,
   roughness: 0.76,
-  metalness: 0.02,
+  metalness: 0.01,
   side: THREE.DoubleSide,
 });
 
 // ---------------------------------------------------------------------------
-// Geometry helpers. Local frame: +X forward, +Y up, +Z right.
+// Continuous Lofted Anatomical Mesh Builder
+// Creates a seamless, smooth, multi-station organic mesh along a 3D spine.
+// Each station: { x, y, z, rx, ry, rz?, ridge?, bellyFlat? }
 // ---------------------------------------------------------------------------
-const SANDY = new THREE.Color(0xe0d4b4);
+const SANDY = new THREE.Color(0xd8caa8);
 
-function paint(geo, top, belly, opt = {}) {
-  const { stripe = 0, stripeFreq = 2.4, speckle = 0.06, ridge = 0 } = opt;
-  if (geo.index) geo = geo.toNonIndexed();
-  if (!geo.attributes.uv) {
-    const count = geo.attributes.position.count;
-    const uvArr = new Float32Array(count * 2);
-    for (let i = 0; i < count; i++) {
-      uvArr[i * 2] = geo.attributes.position.getX(i) * 0.35 + 0.5;
-      uvArr[i * 2 + 1] = geo.attributes.position.getZ(i) * 0.35 + 0.5;
-    }
-    geo.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+function buildLoftedMesh(stations, radialSegs = 20, colorOpt = {}) {
+  const {
+    top = 0x6b7c54,
+    belly = null,
+    stripe = 0.25,
+    stripeFreq = 2.0,
+    speckle = 0.05,
+    capStart = true,
+    capEnd = true,
+  } = colorOpt;
+
+  const cTop = new THREE.Color(top);
+  const cBelly = belly == null ? cTop.clone().lerp(SANDY, 0.52) : new THREE.Color(belly);
+
+  const ringCount = stations.length;
+  const cols = radialSegs + 1;
+  const positions = [];
+  const uvs = [];
+  const colors = [];
+  const indices = [];
+
+  // Compute cumulative length for clean UV mapping
+  const arcLen = [0];
+  for (let i = 1; i < ringCount; i++) {
+    const dx = stations[i].x - stations[i - 1].x;
+    const dy = stations[i].y - stations[i - 1].y;
+    const dz = stations[i].z - stations[i - 1].z;
+    arcLen.push(arcLen[i - 1] + Math.hypot(dx, dy, dz));
   }
-  geo.computeVertexNormals();
+  const totalLen = Math.max(arcLen[ringCount - 1], 0.001);
 
+  const tmpColor = new THREE.Color();
+
+  for (let i = 0; i < ringCount; i++) {
+    const st = stations[i];
+    // Estimate tangent for ring orientation
+    const prev = stations[Math.max(0, i - 1)];
+    const next = stations[Math.min(ringCount - 1, i + 1)];
+    const tx = next.x - prev.x;
+    const ty = next.y - prev.y;
+    const tz = next.z - prev.z;
+    const tLen = Math.hypot(tx, ty, tz) || 1;
+    const fwd = new THREE.Vector3(tx / tLen, ty / tLen, tz / tLen);
+    const worldUp = new THREE.Vector3(0, 1, 0);
+    let right = new THREE.Vector3().crossVectors(fwd, worldUp);
+    if (right.lengthSq() < 1e-5) right.set(0, 0, 1);
+    right.normalize();
+    const up = new THREE.Vector3().crossVectors(right, fwd).normalize();
+
+    const uCoord = (arcLen[i] / totalLen) * 3.0;
+    const ridgeH = st.ridge ?? 0;
+    const bellyFlat = st.bellyFlat ?? 0.15;
+
+    for (let j = 0; j <= radialSegs; j++) {
+      const vFrac = j / radialSegs;
+      const theta = vFrac * TAU; // 0 = top (+up), PI/2 = right, PI = bottom (-up)
+      const cosT = Math.cos(theta);
+      const sinT = Math.sin(theta);
+
+      // Organic cross-section shaping: flatter underside, pinched dorsal spine ridge
+      let localUp = cosT * st.ry;
+      if (cosT < 0) {
+        localUp *= 1 - bellyFlat * Math.abs(cosT);
+      } else if (ridgeH > 0) {
+        const spinePinch = Math.pow(Math.max(0, cosT), 6);
+        localUp += ridgeH * spinePinch;
+      }
+
+      // Slight lateral widening near lower flanks for muscular ribcage/belly volume
+      const flankBulge = 1 + 0.08 * Math.sin(theta * 2) * (cosT < 0 ? 1 : 0);
+      const localRight = sinT * st.rz * flankBulge;
+
+      const vx = st.x + up.x * localUp + right.x * localRight;
+      const vy = st.y + up.y * localUp + right.y * localRight;
+      const vz = st.z + up.z * localUp + right.z * localRight;
+
+      positions.push(vx, vy, vz);
+      uvs.push(uCoord, vFrac * 2.0);
+
+      // Countershading & pattern coloration
+      const dorsalBlend = smooth(-0.45, 0.55, cosT);
+      tmpColor.copy(cBelly).lerp(cTop, dorsalBlend);
+
+      let k = 1 + (hash(i * 31.7 + j * 13.1) - 0.5) * 2 * speckle;
+      if (stripe > 0 && cosT > -0.1) {
+        const band = Math.max(0, Math.sin(arcLen[i] * stripeFreq + Math.abs(sinT) * 0.7));
+        k *= 1 - stripe * smooth(-0.1, 0.7, cosT) * Math.pow(band, 1.5);
+      }
+      if (ridgeH > 0 && cosT > 0.85) {
+        k *= 0.82; // darker dorsal crest/osteoderms
+      }
+
+      colors.push(clamp(tmpColor.r * k, 0, 1), clamp(tmpColor.g * k, 0, 1), clamp(tmpColor.b * k, 0, 1));
+    }
+  }
+
+  for (let i = 0; i < ringCount - 1; i++) {
+    for (let j = 0; j < radialSegs; j++) {
+      const a = i * cols + j;
+      const b = (i + 1) * cols + j;
+      const c = (i + 1) * cols + (j + 1);
+      const d = i * cols + (j + 1);
+      indices.push(a, d, b);
+      indices.push(b, d, c);
+    }
+  }
+
+  if (capStart) {
+    const s0 = stations[0];
+    const centerIdx = positions.length / 3;
+    positions.push(s0.x, s0.y, s0.z);
+    uvs.push(0, 0.5);
+    colors.push(cTop.r * 0.9, cTop.g * 0.9, cTop.b * 0.9);
+    for (let j = 0; j < radialSegs; j++) {
+      indices.push(centerIdx, j, j + 1);
+    }
+  }
+
+  if (capEnd) {
+    const sEnd = stations[ringCount - 1];
+    const centerIdx = positions.length / 3;
+    const baseRow = (ringCount - 1) * cols;
+    positions.push(sEnd.x, sEnd.y, sEnd.z);
+    uvs.push(3, 0.5);
+    colors.push(cTop.r * 0.9, cTop.g * 0.9, cTop.b * 0.9);
+    for (let j = 0; j < radialSegs; j++) {
+      indices.push(centerIdx, baseRow + j + 1, baseRow + j);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Builds a continuous multi-jointed limb mesh (shoulder/hip -> knee/elbow -> ankle -> foot + toes)
+// with hierarchical pivot groups so joints bend smoothly with overlapping muscle volume.
+function buildArticulatedLimb(cfg) {
+  const {
+    upperLen,
+    lowerLen,
+    rHip,
+    rKnee,
+    rAnkle,
+    footLen,
+    footWidth,
+    toeCount = 3,
+    clawLen = 0.22,
+    skinColor,
+    clawColor = 0xd8ceb8,
+    isHind = true,
+  } = cfg;
+
+  const hipPivot = new THREE.Group();
+
+  // Upper limb (thigh / upper arm) with muscular bulge at top and rounded knee cap at bottom
+  const upperGeo = buildLoftedMesh(
+    [
+      { x: 0, y: rHip * 0.35, z: 0, ry: rHip * 0.85, rz: rHip * 0.85, bellyFlat: 0 },
+      { x: 0, y: 0, z: 0, ry: rHip * 1.15, rz: rHip * 0.95, bellyFlat: 0 },
+      { x: -upperLen * 0.04, y: -upperLen * 0.45, z: 0, ry: lerp(rHip, rKnee, 0.45) * 1.08, rz: lerp(rHip, rKnee, 0.45) * 0.9, bellyFlat: 0 },
+      { x: 0, y: -upperLen, z: 0, ry: rKnee * 1.05, rz: rKnee * 0.98, bellyFlat: 0 },
+      { x: 0, y: -upperLen - rKnee * 0.45, z: 0, ry: rKnee * 0.65, rz: rKnee * 0.65, bellyFlat: 0 },
+    ],
+    14,
+    { top: skinColor, stripe: 0.15 }
+  );
+  const upperMesh = new THREE.Mesh(upperGeo, matSolid);
+  upperMesh.castShadow = true;
+  upperMesh.receiveShadow = true;
+  hipPivot.add(upperMesh);
+
+  // Knee / Elbow joint
+  const kneePivot = new THREE.Group();
+  kneePivot.position.set(0, -upperLen, 0);
+  hipPivot.add(kneePivot);
+
+  const lowerGeo = buildLoftedMesh(
+    [
+      { x: 0, y: rKnee * 0.4, z: 0, ry: rKnee * 0.75, rz: rKnee * 0.75, bellyFlat: 0 },
+      { x: 0, y: 0, z: 0, ry: rKnee * 1.02, rz: rKnee * 0.95, bellyFlat: 0 },
+      { x: -lowerLen * 0.03, y: -lowerLen * 0.4, z: 0, ry: lerp(rKnee, rAnkle, 0.4) * 1.06, rz: lerp(rKnee, rAnkle, 0.4) * 0.92, bellyFlat: 0 },
+      { x: 0, y: -lowerLen, z: 0, ry: rAnkle * 1.04, rz: rAnkle * 1.02, bellyFlat: 0 },
+      { x: 0, y: -lowerLen - rAnkle * 0.35, z: 0, ry: rAnkle * 0.7, rz: rAnkle * 0.7, bellyFlat: 0 },
+    ],
+    14,
+    { top: skinColor, stripe: 0.1 }
+  );
+  const lowerMesh = new THREE.Mesh(lowerGeo, matSolid);
+  lowerMesh.castShadow = true;
+  lowerMesh.receiveShadow = true;
+  kneePivot.add(lowerMesh);
+
+  // Ankle & Foot
+  const anklePivot = new THREE.Group();
+  anklePivot.position.set(0, -lowerLen, 0);
+  kneePivot.add(anklePivot);
+
+  const footGeos = [];
+  const padGeo = buildLoftedMesh(
+    [
+      { x: -rAnkle * 0.75, y: -0.02, z: 0, ry: rAnkle * 0.65, rz: rAnkle * 0.85, bellyFlat: 0.4 },
+      { x: 0, y: 0.02, z: 0, ry: rAnkle * 0.92, rz: footWidth * 0.52, bellyFlat: 0.45 },
+      { x: footLen * 0.55, y: -0.04, z: 0, ry: rAnkle * 0.55, rz: footWidth * 0.58, bellyFlat: 0.5 },
+      { x: footLen, y: -0.08, z: 0, ry: rAnkle * 0.28, rz: footWidth * 0.45, bellyFlat: 0.5 },
+    ],
+    12,
+    { top: skinColor, belly: 0x453b2e, stripe: 0 }
+  );
+  footGeos.push(padGeo);
+
+  // Splayed toes + keratin claws
+  const clawGeos = [];
+  for (let t = 0; t < toeCount; t++) {
+    const frac = toeCount === 1 ? 0 : (t / (toeCount - 1)) * 2 - 1;
+    const angle = frac * (isHind ? 0.36 : 0.42);
+    const tz = frac * footWidth * 0.36;
+    const tx = footLen * (0.86 - Math.abs(frac) * 0.12);
+
+    const toeGeo = buildLoftedMesh(
+      [
+        { x: tx - 0.06, y: -0.06, z: tz, ry: rAnkle * 0.32, rz: rAnkle * 0.28, bellyFlat: 0.4 },
+        { x: tx + footLen * 0.24, y: -0.1, z: tz + Math.sin(angle) * footLen * 0.22, ry: rAnkle * 0.22, rz: rAnkle * 0.2, bellyFlat: 0.4 },
+      ],
+      8,
+      { top: skinColor, belly: 0x3f362b, stripe: 0 }
+    );
+    footGeos.push(toeGeo);
+
+    const claw = new THREE.ConeGeometry(rAnkle * 0.16, clawLen, 7);
+    claw.rotateZ(-Math.PI / 2 + 0.28);
+    claw.rotateY(angle);
+    claw.translate(
+      tx + footLen * 0.26 + Math.cos(angle) * clawLen * 0.35,
+      -0.12,
+      tz + Math.sin(angle) * (footLen * 0.22 + clawLen * 0.35)
+    );
+    clawGeos.push(paintGeo(claw, clawColor, 0x8a7e68));
+  }
+
+  const footMesh = new THREE.Mesh(mergeGeometries(footGeos, false), matSolid);
+  footMesh.castShadow = true;
+  footMesh.receiveShadow = true;
+  anklePivot.add(footMesh);
+
+  if (clawGeos.length > 0) {
+    const clawMesh = new THREE.Mesh(mergeGeometries(clawGeos, false), matHorn);
+    clawMesh.castShadow = true;
+    anklePivot.add(clawMesh);
+  }
+
+  return { hipPivot, kneePivot, anklePivot };
+}
+
+function paintGeo(geo, top, belly) {
+  if (geo.index) geo = geo.toNonIndexed();
+  geo.computeVertexNormals();
   const p = geo.attributes.position;
   const nrm = geo.attributes.normal;
   const cTop = new THREE.Color(top);
-  const cBelly = belly == null ? cTop.clone().lerp(SANDY, 0.48) : new THREE.Color(belly);
+  const cBelly = new THREE.Color(belly ?? top);
   const c = new THREE.Color();
   const arr = new Float32Array(p.count * 3);
-
   for (let i = 0; i < p.count; i++) {
-    const ny = nrm.getY(i);
-    const x = p.getX(i);
-    const z = p.getZ(i);
-    c.copy(cBelly).lerp(cTop, smooth(-0.45, 0.45, ny));
-
-    let k = 1 + (hash(i * 1.7 + x * 3.1 + z * 2.3) - 0.5) * 2 * speckle;
-    if (stripe > 0) {
-      const band = Math.max(0, Math.sin(x * stripeFreq + Math.abs(z) * 0.6));
-      k *= 1 - stripe * smooth(0.05, 0.65, ny) * Math.pow(band, 1.4);
-    }
-    if (ridge > 0) {
-      k *= 1 + ridge * smooth(0.65, 0.98, ny);
-    }
-
-    arr[i * 3] = clamp(c.r * k, 0, 1);
-    arr[i * 3 + 1] = clamp(c.g * k, 0, 1);
-    arr[i * 3 + 2] = clamp(c.b * k, 0, 1);
+    c.copy(cBelly).lerp(cTop, smooth(-0.5, 0.5, nrm.getY(i)));
+    arr[i * 3] = c.r;
+    arr[i * 3 + 1] = c.g;
+    arr[i * 3 + 2] = c.b;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
   return geo;
 }
 
-function ell(rx, ry, rz, x = 0, y = 0, z = 0, w = 18, h = 14) {
-  const g = new THREE.SphereGeometry(1, w, h);
-  g.scale(rx, ry, rz);
-  g.translate(x, y, z);
-  return g;
-}
-
-function seg(len, r0, r1, sides = 12) {
-  const g = new THREE.CylinderGeometry(r1, r0, len, sides, 2);
-  g.rotateZ(-Math.PI / 2);
-  g.translate(len / 2, 0, 0);
-  return g;
-}
-
-function leg(len, rTop, rBot, sides = 12) {
-  const g = new THREE.CylinderGeometry(rTop, rBot, len, sides, 2);
-  g.translate(0, -len / 2, 0);
-  return g;
-}
-
-function cone(r, len, sides = 10) {
-  const g = new THREE.ConeGeometry(r, len, sides);
-  g.rotateZ(-Math.PI / 2);
-  g.translate(len / 2, 0, 0);
-  return g;
-}
-
-function horn(x, y, z, len, r, pitch, yaw) {
-  const g = cone(r, len, 10);
-  g.rotateZ(pitch);
-  g.rotateY(yaw);
-  g.translate(x, y, z);
-  return g;
-}
-
-function tooth(x, y, z, up, scale = 1) {
-  const g = new THREE.ConeGeometry(0.042 * scale, 0.22 * scale, 7);
-  if (!up) g.rotateZ(Math.PI);
-  g.translate(x, y, z);
-  return g;
-}
-
-const G = (x = 0, y = 0, z = 0) => {
+function makeEyePair(x, y, z, radius = 0.085, irisColor = 0xd99b26) {
   const g = new THREE.Group();
-  g.position.set(x, y, z);
-  return g;
-};
+  const irisMat = matEye.clone();
+  irisMat.color.setHex(irisColor);
 
-function mk(geos, mat = matSolid) {
-  const geo = geos.length > 1 ? mergeGeometries(geos, false) : geos[0];
-  const m = new THREE.Mesh(geo, mat);
-  m.castShadow = true;
-  m.receiveShadow = true;
-  return m;
-}
-
-function makeChain(parent, at, n, len, r0, r1, color, opt = {}) {
-  const segs = [];
-  let prev = parent;
-  for (let i = 0; i < n; i++) {
-    const g = i === 0 ? G(at[0], at[1], at[2]) : G(len, 0, 0);
-    const ra = lerp(r0, r1, i / n);
-    const rb = lerp(r0, r1, (i + 1) / n);
-    g.add(mk([paint(seg(len, ra, rb, 12), color, opt.belly, opt)]));
-    prev.add(g);
-    segs.push(g);
-    prev = g;
+  for (const s of [1, -1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(radius, 12, 10), irisMat);
+    eye.position.set(x, y, s * z);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.52, 8, 8), matPupil);
+    pupil.scale.set(0.7, 1.15, 0.55);
+    pupil.position.set(x + radius * 0.15, y, s * (z + radius * 0.68));
+    g.add(eye, pupil);
   }
-  return segs;
-}
-
-function quadLeg(parent, x, y, z, len, rTop, rBot, color, footR, toeCount = 3) {
-  const g = G(x, y, z);
-  const parts = [
-    paint(leg(len * 0.56, rTop, rTop * 0.84, 12), color, null, { ridge: 0.08 }),
-    paint(leg(len * 0.46, rTop * 0.82, rBot, 12), color, null),
-  ];
-  const foot = new THREE.CylinderGeometry(footR * 0.92, footR * 1.06, 0.26, 12);
-  foot.translate(0, -len + 0.06, 0);
-  parts.push(paint(foot, 0x4a4033, 0x3b3227));
-
-  for (let t = 0; t < toeCount; t++) {
-    const spread = ((t / Math.max(1, toeCount - 1)) - 0.5) * 0.7;
-    const claw = new THREE.ConeGeometry(footR * 0.18, footR * 0.55, 6);
-    claw.rotateZ(-Math.PI / 2 + 0.25);
-    claw.rotateY(spread);
-    claw.translate(footR * 0.85, -len + 0.04, spread * footR * 0.5);
-    parts.push(paint(claw, 0xded5be, 0xbfb499));
-  }
-
-  g.add(mk(parts));
-  parent.add(g);
   return g;
 }
 
 // ---------------------------------------------------------------------------
-// Sauropod: massive barrel torso, dorsal ridge, long expressive neck & tail.
+// Dynamic Spine / Neck / Tail Deformer
+// Smoothly bends a continuous lofted mesh along a curve without creating seams.
+// ---------------------------------------------------------------------------
+function createSpineDeformer(mesh, startX, endX) {
+  const geo = mesh.geometry;
+  const posAttr = geo.attributes.position;
+  const basePos = new Float32Array(posAttr.array);
+  const span = endX - startX;
+
+  return function deform(bendPitchFn, bendYawFn) {
+    const arr = posAttr.array;
+    const count = posAttr.count;
+    for (let i = 0; i < count; i++) {
+      const bx = basePos[i * 3];
+      const by = basePos[i * 3 + 1];
+      const bz = basePos[i * 3 + 2];
+
+      const t = clamp((bx - startX) / span, 0, 1);
+      if (t <= 0.0001) {
+        arr[i * 3] = bx;
+        arr[i * 3 + 1] = by;
+        arr[i * 3 + 2] = bz;
+        continue;
+      }
+
+      const pitch = bendPitchFn(t);
+      const yaw = bendYawFn(t);
+
+      // Integrate displacement smoothly along t
+      const dyOffset = Math.sin(pitch) * (bx - startX) * 0.65;
+      const dzOffset = Math.sin(yaw) * (bx - startX) * 0.65;
+
+      // Rotate cross-section offset around local Z (pitch) and Y (yaw)
+      const cp = Math.cos(pitch);
+      const sp = Math.sin(pitch);
+      const cy = Math.cos(yaw);
+      const sy = Math.sin(yaw);
+
+      const ry = by * cp;
+      const dx1 = -by * sp;
+
+      const rz = bz * cy + dx1 * sy;
+      const dx2 = dx1 * cy - bz * sy;
+
+      arr[i * 3] = bx + dx2;
+      arr[i * 3 + 1] = ry + dyOffset;
+      arr[i * 3 + 2] = rz + dzOffset;
+    }
+    posAttr.needsUpdate = true;
+    geo.computeVertexNormals();
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 1. Sauropod (Brachiosaurus / Diplodocid hybrid):
+// Seamless lofted body + continuous spline-deformed neck & whip tail +
+// 4 columnar elephantine legs with knee/ankle joints and grounded padded feet.
 // ---------------------------------------------------------------------------
 function buildSauropod() {
-  const SKIN = 0x6c8b59;
-  const DARK = 0x4f6b43;
-  const root = G();
-  const body = G();
+  const SKIN = 0x688255;
+  const BELLY = 0xc9bfa0;
+  const root = new THREE.Group();
+  const body = new THREE.Group();
   root.add(body);
 
-  const chest = G(1.4, 3.65, 0);
-  body.add(chest);
-  chest.add(mk([
-    paint(ell(1.75, 1.45, 1.28, 0.3, 0, 0, 18, 14), SKIN, null, { stripe: 0.35, ridge: 0.12 }),
-    paint(ell(1.1, 1.15, 1.0, 1.35, 0.1, 0, 14, 10), SKIN, null, { stripe: 0.3 }),
-  ]));
+  // Seamless main torso (pelvis -> ribcage -> high shoulders -> neck base)
+  const torsoGeo = buildLoftedMesh(
+    [
+      { x: -3.6, y: 3.1, z: 0, ry: 0.72, rz: 0.68, ridge: 0.08 },
+      { x: -2.4, y: 3.55, z: 0, ry: 1.38, rz: 1.25, ridge: 0.14 },
+      { x: -1.0, y: 3.75, z: 0, ry: 1.65, rz: 1.48, ridge: 0.16 },
+      { x: 0.6, y: 3.95, z: 0, ry: 1.78, rz: 1.52, ridge: 0.18 },
+      { x: 2.1, y: 4.18, z: 0, ry: 1.52, rz: 1.28, ridge: 0.16 },
+      { x: 3.1, y: 4.35, z: 0, ry: 0.92, rz: 0.78, ridge: 0.12 },
+    ],
+    24,
+    { top: SKIN, belly: BELLY, stripe: 0.32, stripeFreq: 1.6 }
+  );
+  const torsoMesh = new THREE.Mesh(torsoGeo, matSolid);
+  torsoMesh.castShadow = true;
+  torsoMesh.receiveShadow = true;
+  body.add(torsoMesh);
 
-  body.add(mk([
-    paint(ell(3.35, 1.62, 1.42, 0, 3.5, 0, 20, 16), SKIN, null, { stripe: 0.35, ridge: 0.14 }),
-    paint(ell(1.85, 1.4, 1.24, -1.95, 3.45, 0, 16, 12), SKIN, null, { stripe: 0.35, ridge: 0.1 }),
-    paint(ell(1.25, 0.45, 0.35, 0, 4.95, 0, 12, 8), DARK, DARK),
-  ]));
-
-  const HIP = 3.0;
-  const legs = [
-    [1.9, 1, 0],
-    [1.9, -1, Math.PI],
-    [-1.9, 1, Math.PI * 0.5],
-    [-1.9, -1, Math.PI * 1.5],
-  ].map(([x, sz, off]) => ({
-    g: quadLeg(body, x, HIP, sz * 1.02, 2.9, 0.54, 0.39, DARK, 0.56, 4),
-    off,
-  }));
-
-  const NECK_N = 7;
-  const NL = 1.28;
-  const neckRoot = G(2.95, 4.05, 0);
+  // Seamless continuous neck (8.8m long, tapering smoothly to sculpted head)
+  const neckRoot = new THREE.Group();
+  neckRoot.position.set(2.85, 4.28, 0);
   body.add(neckRoot);
-  const neck = makeChain(neckRoot, [0, 0, 0], NECK_N, NL, 0.62, 0.22, SKIN, {
-    stripe: 0.32,
-    ridge: 0.1,
+
+  const neckStations = [];
+  const N_STATIONS = 18;
+  const NECK_LEN = 8.6;
+  for (let i = 0; i <= N_STATIONS; i++) {
+    const t = i / N_STATIONS;
+    const x = t * NECK_LEN;
+    const y = Math.pow(t, 1.25) * 3.8;
+    const r = lerp(0.86, 0.25, Math.pow(t, 0.78));
+    neckStations.push({
+      x,
+      y,
+      z: 0,
+      ry: r * 1.12,
+      rz: r * 0.85,
+      ridge: lerp(0.12, 0.03, t),
+      bellyFlat: 0.1,
+    });
+  }
+  const neckGeo = buildLoftedMesh(neckStations, 18, {
+    top: SKIN,
+    belly: BELLY,
+    stripe: 0.28,
+    stripeFreq: 1.8,
   });
+  const neckMesh = new THREE.Mesh(neckGeo, matSolid);
+  neckMesh.castShadow = true;
+  neckMesh.receiveShadow = true;
+  neckRoot.add(neckMesh);
+  const deformNeck = createSpineDeformer(neckMesh, 0, NECK_LEN);
 
-  const head = G(NL, 0, 0);
-  neck[NECK_N - 1].add(head);
-  head.add(mk([
-    paint(ell(0.64, 0.31, 0.28, 0.45, 0, 0, 14, 10), SKIN, null),
-    paint(ell(0.36, 0.21, 0.21, 0.96, -0.04, 0, 12, 8), SKIN, null),
-    paint(ell(0.14, 0.1, 0.14, 0.52, 0.24, 0, 10, 8), DARK, DARK),
-    paint(ell(0.075, 0.075, 0.075, 0.52, 0.12, 0.22, 8, 6), 0x141414, 0x141414),
-    paint(ell(0.075, 0.075, 0.075, 0.52, 0.12, -0.22, 8, 6), 0x141414, 0x141414),
-  ]));
+  // Sculpted Sauropod Head (arched nasal crest + blunt snout + jaw)
+  const headPivot = new THREE.Group();
+  headPivot.position.set(NECK_LEN, 3.8, 0);
+  neckRoot.add(headPivot);
 
-  const tailRoot = G(-3.25, 3.42, 0);
+  const headGeo = buildLoftedMesh(
+    [
+      { x: -0.15, y: 0.0, z: 0, ry: 0.26, rz: 0.23 },
+      { x: 0.25, y: 0.06, z: 0, ry: 0.34, rz: 0.29, ridge: 0.08 },
+      { x: 0.62, y: 0.04, z: 0, ry: 0.32, rz: 0.27, ridge: 0.11 }, // nasal crest
+      { x: 0.95, y: -0.05, z: 0, ry: 0.21, rz: 0.24 },
+      { x: 1.18, y: -0.08, z: 0, ry: 0.13, rz: 0.19 },
+    ],
+    16,
+    { top: SKIN, belly: BELLY, stripe: 0.1 }
+  );
+  const headMesh = new THREE.Mesh(headGeo, matSolid);
+  headMesh.castShadow = true;
+  headPivot.add(headMesh);
+  headPivot.add(makeEyePair(0.45, 0.14, 0.25, 0.065, 0xd49b2a));
+
+  // Seamless continuous whip tail (10.5m long, tapering to a fine tip)
+  const tailRoot = new THREE.Group();
+  tailRoot.position.set(-3.35, 3.15, 0);
   tailRoot.rotation.y = Math.PI;
   body.add(tailRoot);
-  const tail = makeChain(tailRoot, [0, 0, 0], 8, 1.38, 0.78, 0.06, SKIN, { stripe: 0.25 });
 
-  const STAND = [0.72, -0.1, -0.09, -0.06, -0.05, -0.06, -0.22];
-  const GRAZE = [0.08, -0.18, -0.24, -0.24, -0.14, -0.12, -0.18];
-  const SLEEP = [0.12, -0.24, -0.24, -0.24, -0.2, -0.18, -0.24];
+  const tailStations = [];
+  const T_STATIONS = 18;
+  const TAIL_LEN = 10.5;
+  for (let i = 0; i <= T_STATIONS; i++) {
+    const t = i / T_STATIONS;
+    const x = t * TAIL_LEN;
+    const y = -Math.sin(t * Math.PI * 0.85) * 0.55 - t * 0.65;
+    const r = lerp(0.76, 0.035, Math.pow(t, 0.72));
+    tailStations.push({
+      x,
+      y,
+      z: 0,
+      ry: r * 1.08,
+      rz: r * 0.92,
+      ridge: lerp(0.1, 0.0, t),
+    });
+  }
+  const tailGeo = buildLoftedMesh(tailStations, 16, {
+    top: SKIN,
+    belly: BELLY,
+    stripe: 0.3,
+    stripeFreq: 1.7,
+  });
+  const tailMesh = new THREE.Mesh(tailGeo, matSolid);
+  tailMesh.castShadow = true;
+  tailMesh.receiveShadow = true;
+  tailRoot.add(tailMesh);
+  const deformTail = createSpineDeformer(tailMesh, 0, TAIL_LEN);
+
+  // 4 Articulated Columnar Legs (zero floating gaps, grounded feet)
+  const frontHipY = 3.25;
+  const backHipY = 2.95;
+  const legSpecs = [
+    { x: 1.85, y: frontHipY, z: 1.05, upper: 1.65, lower: 1.55, rH: 0.62, rK: 0.48, rA: 0.42, off: 0, front: true },
+    { x: 1.85, y: frontHipY, z: -1.05, upper: 1.65, lower: 1.55, rH: 0.62, rK: 0.48, rA: 0.42, off: Math.PI, front: true },
+    { x: -1.95, y: backHipY, z: 1.05, upper: 1.52, lower: 1.38, rH: 0.66, rK: 0.48, rA: 0.42, off: Math.PI * 0.5, front: false },
+    { x: -1.95, y: backHipY, z: -1.05, upper: 1.52, lower: 1.38, rH: 0.66, rK: 0.48, rA: 0.42, off: Math.PI * 1.5, front: false },
+  ];
+
+  const legs = legSpecs.map((ls) => {
+    const limb = buildArticulatedLimb({
+      upperLen: ls.upper,
+      lowerLen: ls.lower,
+      rHip: ls.rH,
+      rKnee: ls.rK,
+      rAnkle: ls.rA,
+      footLen: 0.62,
+      footWidth: 0.88,
+      toeCount: 4,
+      clawLen: 0.18,
+      skinColor: SKIN,
+      isHind: !ls.front,
+    });
+    limb.hipPivot.position.set(ls.x, ls.y, ls.z);
+    body.add(limb.hipPivot);
+    return { ...limb, baseY: ls.y, off: ls.off, front: ls.front };
+  });
 
   function anim(c) {
     const m = c.m;
     const ph = c.phase;
     const t = c.t;
-    const breath = Math.sin(t * 2.1 + c.phSeed) * (0.025 + 0.02 * m);
+    const awake = 1 - c.cr;
 
-    chest.scale.set(1 + breath * 0.4, 1 + breath, 1 + breath * 0.9);
+    // Breathing ribcage expansion
+    const breath = Math.sin(t * 1.9 + c.phSeed) * (0.022 + 0.015 * m);
+    torsoMesh.scale.set(1, 1 + breath, 1 + breath * 1.1);
 
+    // Heavy columnar walking gait with knee flexion & ankle leveling
     for (const l of legs) {
       const s = Math.sin(ph + l.off);
       const lift = Math.max(0, Math.cos(ph + l.off));
-      l.g.rotation.z = s * 0.32 * m;
-      l.g.position.y = HIP + lift * 0.14 * m - c.cr * 1.45;
+      const hipSwing = s * 0.3 * m;
+      const kneeBend = -lift * 0.42 * m - c.cr * (l.front ? 0.9 : 1.1);
+
+      l.hipPivot.rotation.z = hipSwing + c.cr * (l.front ? 0.55 : -0.45);
+      l.kneePivot.rotation.z = kneeBend;
+      l.anklePivot.rotation.z = -(l.hipPivot.rotation.z + l.kneePivot.rotation.z);
+      l.hipPivot.position.y = l.baseY + lift * 0.14 * m - c.cr * 1.55;
     }
 
-    body.position.y = -c.cr * 1.45 + Math.abs(Math.sin(ph)) * 0.05 * m + breath * 0.35;
-    body.rotation.x = Math.sin(ph) * 0.03 * m + c.alert * 0.04;
+    body.position.y = -c.cr * 1.55 + Math.abs(Math.sin(ph)) * 0.055 * m + breath * 0.4;
+    body.rotation.x = Math.sin(ph) * 0.025 * m;
 
-    const awake = 1 - c.cr;
-    const scanYaw = Math.sin(t * 0.55 + c.phSeed) * 0.14 * c.alert * awake;
+    // Continuous spline-deformed neck & head tracking
+    const neckPitchBase = lerp(lerp(0.05, -0.62, c.gr), -0.48, c.cr) + c.alert * 0.14 * awake;
+    const neckSway =
+      c.cr * 0.26 +
+      (Math.sin(t * 0.42 + c.phSeed) * 0.08 + Math.sin(t * 0.7 + c.phSeed) * 0.15 * c.alert) * awake;
 
-    for (let i = 0; i < NECK_N; i++) {
-      const base = lerp(lerp(STAND[i], GRAZE[i], c.gr), SLEEP[i], c.cr);
-      const alertLift = c.alert * (i < 3 ? 0.14 : -0.08) * awake;
-      neck[i].rotation.z = base + alertLift + Math.sin(ph * 2 - i * 0.45) * 0.035 * m;
-      neck[i].rotation.y =
-        c.cr * 0.28 +
-        (Math.sin(t * 0.42 + i * 0.55 + c.phSeed) * 0.05 + scanYaw * (i / NECK_N)) * awake;
-    }
+    deformNeck(
+      (u) => neckPitchBase * Math.pow(u, 0.85) + Math.sin(ph * 2 - u * 2.2) * 0.03 * m,
+      (u) => neckSway * Math.pow(u, 1.1)
+    );
 
-    head.rotation.z =
-      lerp(lerp(-0.15, -0.52, c.gr), -0.32, c.cr) +
-      Math.sin(t * 2.4 + c.phSeed) * 0.06 * c.gr * awake;
-    head.rotation.y = Math.sin(t * 0.9 + c.phSeed) * 0.08 * awake;
+    // Keep head anchored to deformed neck tip
+    const tipPitch = neckPitchBase + Math.sin(ph * 2 - 2.2) * 0.03 * m;
+    headPivot.position.set(
+      NECK_LEN + (-3.8 * Math.sin(tipPitch)),
+      3.8 + Math.sin(tipPitch) * NECK_LEN * 0.65,
+      Math.sin(neckSway) * NECK_LEN * 0.65
+    );
+    headPivot.rotation.z =
+      lerp(lerp(-0.12, -0.35, c.gr), -0.2, c.cr) +
+      Math.sin(t * 2.5 + c.phSeed) * 0.05 * c.gr * awake;
+    headPivot.rotation.y = neckSway * 1.15 + Math.sin(t * 0.9 + c.phSeed) * 0.08 * awake;
 
-    for (let i = 0; i < tail.length; i++) {
-      const w = i / tail.length;
-      tail[i].rotation.z = i === 0 ? -0.09 : -0.055;
-      tail[i].rotation.y =
-        Math.sin(t * 0.95 - i * 0.52 + ph * 0.5) * (0.06 + 0.065 * m + w * 0.04) * awake;
-    }
+    // Continuous swaying whip tail
+    deformTail(
+      (u) => -0.05 * u + Math.sin(ph * 2 - u * 2.5) * 0.025 * m,
+      (u) => Math.sin(t * 0.9 - u * 3.4 + ph * 0.5) * (0.09 + 0.08 * m) * Math.pow(u, 0.9) * awake
+    );
   }
 
   return { root, anim };
 }
 
 // ---------------------------------------------------------------------------
-// Triceratops: muscular quadruped with frill, beak, and three horns.
+// 2. Triceratops:
+// Seamless broad barrel body + muscular neck + sculpted skull with curved
+// brow horns, nasal horn, keratin beak, and scalloped bony frill.
 // ---------------------------------------------------------------------------
 function buildTrike() {
-  const SKIN = 0x8a7655;
-  const DARK = 0x6d5c41;
-  const hornCol = 0xeee6cf;
-  const root = G();
-  const body = G();
+  const SKIN = 0x846f4e;
+  const BELLY = 0xcbbda0;
+  const FRILL_COL = 0x995335;
+  const HORN_COL = 0xebe3cd;
+
+  const root = new THREE.Group();
+  const body = new THREE.Group();
   root.add(body);
 
-  const chest = G(1.25, 2.05, 0);
-  body.add(chest);
-  chest.add(mk([
-    paint(ell(1.25, 1.08, 1.02, 0.15, 0, 0, 16, 12), SKIN, null, { stripe: 0.3, ridge: 0.1 }),
-  ]));
+  // Seamless torso from rump through wide ribcage to thick muscular neck
+  const torsoGeo = buildLoftedMesh(
+    [
+      { x: -2.35, y: 1.85, z: 0, ry: 0.58, rz: 0.56, ridge: 0.08 },
+      { x: -1.45, y: 2.08, z: 0, ry: 1.06, rz: 1.02, ridge: 0.12 },
+      { x: -0.2, y: 2.18, z: 0, ry: 1.24, rz: 1.22, ridge: 0.14 },
+      { x: 1.05, y: 2.12, z: 0, ry: 1.14, rz: 1.08, ridge: 0.12 },
+      { x: 1.95, y: 1.98, z: 0, ry: 0.82, rz: 0.78, ridge: 0.08 },
+    ],
+    22,
+    { top: SKIN, belly: BELLY, stripe: 0.28, stripeFreq: 2.2 }
+  );
+  const torsoMesh = new THREE.Mesh(torsoGeo, matSolid);
+  torsoMesh.castShadow = true;
+  torsoMesh.receiveShadow = true;
+  body.add(torsoMesh);
 
-  body.add(mk([
-    paint(ell(2.25, 1.16, 1.12, 0, 2.0, 0, 18, 14), SKIN, null, { stripe: 0.3, ridge: 0.12 }),
-    paint(ell(1.35, 1.02, 0.96, -1.5, 1.95, 0, 16, 12), SKIN, null, { stripe: 0.3 }),
-  ]));
-
-  const HIP = 1.6;
-  const legs = [
-    [1.45, 1, 0],
-    [1.45, -1, Math.PI],
-    [-1.45, 1, Math.PI * 0.5],
-    [-1.45, -1, Math.PI * 1.5],
-  ].map(([x, sz, off]) => ({
-    g: quadLeg(body, x, HIP, sz * 0.86, 1.65, 0.39, 0.3, DARK, 0.41, 3),
-    off,
-  }));
-
-  const head = G(2.2, 2.02, 0);
-  body.add(head);
-
-  const frill = ell(0.11, 1.08, 1.24, 0, 0, 0, 16, 10);
-  frill.rotateZ(0.52);
-  frill.translate(-0.14, 0.56, 0);
-
-  head.add(mk([
-    paint(ell(0.92, 0.64, 0.56, 0.8, 0, 0, 16, 12), SKIN, null, { ridge: 0.1 }),
-    paint(ell(0.52, 0.31, 0.29, 1.56, -0.18, 0, 12, 8), 0xcdbd8e, 0xbfae7d),
-    paint(frill, 0xa05a3a, 0x824429, { stripe: 0.2 }),
-    paint(horn(1.0, 0.5, 0.38, 1.52, 0.13, 0.28, -0.12), hornCol, hornCol),
-    paint(horn(1.0, 0.5, -0.38, 1.52, 0.13, 0.28, 0.12), hornCol, hornCol),
-    paint(horn(1.56, 0.3, 0, 0.56, 0.12, 0.72, 0), hornCol, hornCol),
-    paint(ell(0.075, 0.075, 0.075, 0.95, 0.2, 0.5, 8, 6), 0x141414, 0x141414),
-    paint(ell(0.075, 0.075, 0.075, 0.95, 0.2, -0.5, 8, 6), 0x141414, 0x141414),
-  ]));
-
-  const tailRoot = G(-2.3, 1.95, 0);
+  // Seamless tapering tail
+  const tailRoot = new THREE.Group();
+  tailRoot.position.set(-2.2, 1.86, 0);
   tailRoot.rotation.y = Math.PI;
   body.add(tailRoot);
-  const tail = makeChain(tailRoot, [0, 0, 0], 5, 0.95, 0.56, 0.07, SKIN, { stripe: 0.25 });
+
+  const TAIL_LEN = 3.4;
+  const tailStations = [];
+  for (let i = 0; i <= 10; i++) {
+    const t = i / 10;
+    tailStations.push({
+      x: t * TAIL_LEN,
+      y: -Math.pow(t, 1.3) * 0.65,
+      z: 0,
+      ry: lerp(0.56, 0.05, Math.pow(t, 0.8)),
+      rz: lerp(0.54, 0.05, Math.pow(t, 0.8)),
+      ridge: lerp(0.08, 0, t),
+    });
+  }
+  const tailMesh = new THREE.Mesh(
+    buildLoftedMesh(tailStations, 14, { top: SKIN, belly: BELLY, stripe: 0.25 }),
+    matSolid
+  );
+  tailMesh.castShadow = true;
+  tailRoot.add(tailMesh);
+  const deformTail = createSpineDeformer(tailMesh, 0, TAIL_LEN);
+
+  // Sculpted Triceratops Head + Frill + 3 Curved Horns + Parrot Beak
+  const head = new THREE.Group();
+  head.position.set(1.88, 1.98, 0);
+  body.add(head);
+
+  const skullGeo = buildLoftedMesh(
+    [
+      { x: -0.1, y: 0.0, z: 0, ry: 0.72, rz: 0.68 },
+      { x: 0.45, y: -0.02, z: 0, ry: 0.68, rz: 0.62, ridge: 0.08 },
+      { x: 1.02, y: -0.12, z: 0, ry: 0.48, rz: 0.44, ridge: 0.1 },
+      { x: 1.48, y: -0.24, z: 0, ry: 0.28, rz: 0.26 },
+    ],
+    18,
+    { top: SKIN, belly: BELLY, stripe: 0.15 }
+  );
+  const skullMesh = new THREE.Mesh(skullGeo, matSolid);
+  skullMesh.castShadow = true;
+  head.add(skullMesh);
+
+  // Keratin hooked beak
+  const beakGeo = buildLoftedMesh(
+    [
+      { x: 1.35, y: -0.24, z: 0, ry: 0.28, rz: 0.25 },
+      { x: 1.72, y: -0.32, z: 0, ry: 0.2, rz: 0.17 },
+      { x: 1.88, y: -0.44, z: 0, ry: 0.06, rz: 0.06 },
+    ],
+    12,
+    { top: 0x3b3328, belly: 0x524738, stripe: 0 }
+  );
+  const beakMesh = new THREE.Mesh(beakGeo, matHorn);
+  beakMesh.castShadow = true;
+  head.add(beakMesh);
+
+  // Sculpted bony frill with scalloped epioccipital edge
+  const frillShape = new THREE.Shape();
+  const frillPts = 28;
+  for (let i = 0; i <= frillPts; i++) {
+    const a = (i / frillPts) * TAU;
+    const scallop = 1 + 0.065 * Math.cos(a * 11);
+    const rx = Math.cos(a) * 1.18 * scallop;
+    const ry = Math.sin(a) * 1.32 * scallop;
+    if (i === 0) frillShape.moveTo(rx, ry);
+    else frillShape.lineTo(rx, ry);
+  }
+  const frillGeo = new THREE.ExtrudeGeometry(frillShape, {
+    depth: 0.12,
+    bevelEnabled: true,
+    bevelThickness: 0.05,
+    bevelSize: 0.05,
+    bevelSegments: 3,
+  });
+  frillGeo.rotateY(Math.PI / 2);
+  frillGeo.rotateZ(0.48);
+  frillGeo.translate(-0.18, 0.58, 0);
+  const frillMesh = new THREE.Mesh(paintGeo(frillGeo, FRILL_COL, 0x693722), matSolid);
+  frillMesh.castShadow = true;
+  frillMesh.receiveShadow = true;
+  head.add(frillMesh);
+
+  // Curved Brow Horns & Nasal Horn (lofted along slight upward curve)
+  const hornGeos = [];
+  for (const s of [1, -1]) {
+    const browStations = [];
+    for (let i = 0; i <= 8; i++) {
+      const t = i / 8;
+      browStations.push({
+        x: 0.65 + t * 1.55,
+        y: 0.42 + Math.sin(t * Math.PI * 0.65) * 0.22 + t * 0.26,
+        z: s * (0.36 + t * 0.14),
+        ry: lerp(0.15, 0.015, Math.pow(t, 0.85)),
+        rz: lerp(0.15, 0.015, Math.pow(t, 0.85)),
+      });
+    }
+    hornGeos.push(buildLoftedMesh(browStations, 12, { top: HORN_COL, belly: 0xb8ad94, stripe: 0 }));
+  }
+  // Nasal horn
+  const nasalStations = [];
+  for (let i = 0; i <= 6; i++) {
+    const t = i / 6;
+    nasalStations.push({
+      x: 1.38 + t * 0.36,
+      y: -0.02 + t * 0.44,
+      z: 0,
+      ry: lerp(0.12, 0.015, t),
+      rz: lerp(0.12, 0.015, t),
+    });
+  }
+  hornGeos.push(buildLoftedMesh(nasalStations, 10, { top: HORN_COL, belly: 0xb8ad94, stripe: 0 }));
+
+  const hornsMesh = new THREE.Mesh(mergeGeometries(hornGeos, false), matHorn);
+  hornsMesh.castShadow = true;
+  head.add(hornsMesh);
+  head.add(makeEyePair(0.76, 0.14, 0.52, 0.07, 0xc98b24));
+
+  // 4 Articulated Muscular Legs
+  const hipY = 1.72;
+  const legs = [
+    { x: 1.32, z: 0.92, off: 0, front: true },
+    { x: 1.32, z: -0.92, off: Math.PI, front: true },
+    { x: -1.38, z: 0.95, off: Math.PI * 0.5, front: false },
+    { x: -1.38, z: -0.95, off: Math.PI * 1.5, front: false },
+  ].map((ls) => {
+    const limb = buildArticulatedLimb({
+      upperLen: 0.88,
+      lowerLen: 0.82,
+      rHip: 0.46,
+      rKnee: 0.34,
+      rAnkle: 0.28,
+      footLen: 0.48,
+      footWidth: 0.64,
+      toeCount: 3,
+      clawLen: 0.16,
+      skinColor: SKIN,
+      isHind: !ls.front,
+    });
+    limb.hipPivot.position.set(ls.x, hipY, ls.z);
+    body.add(limb.hipPivot);
+    return { ...limb, baseY: hipY, off: ls.off, front: ls.front };
+  });
 
   function anim(c) {
     const m = c.m;
     const ph = c.phase;
     const t = c.t;
-    const breath = Math.sin(t * 2.3 + c.phSeed) * (0.025 + 0.02 * m);
-    chest.scale.set(1 + breath * 0.4, 1 + breath, 1 + breath * 0.85);
+    const awake = 1 - c.cr;
+
+    const breath = Math.sin(t * 2.2 + c.phSeed) * (0.025 + 0.02 * m);
+    torsoMesh.scale.set(1, 1 + breath, 1 + breath * 1.1);
 
     for (const l of legs) {
       const s = Math.sin(ph + l.off);
       const lift = Math.max(0, Math.cos(ph + l.off));
-      l.g.rotation.z = s * 0.44 * m;
-      l.g.position.y = HIP + lift * 0.12 * m - c.cr * 0.72;
+      l.hipPivot.rotation.z = s * 0.4 * m + c.cr * (l.front ? 0.5 : -0.45);
+      l.kneePivot.rotation.z = -lift * 0.52 * m - c.cr * 0.95;
+      l.anklePivot.rotation.z = -(l.hipPivot.rotation.z + l.kneePivot.rotation.z);
+      l.hipPivot.position.y = l.baseY + lift * 0.11 * m - c.cr * 0.72;
     }
 
     body.position.y = -c.cr * 0.72 + Math.abs(Math.sin(ph)) * 0.045 * m + breath * 0.3;
-    body.rotation.x = Math.sin(ph) * 0.035 * m;
+    body.rotation.x = Math.sin(ph) * 0.03 * m;
 
-    const awake = 1 - c.cr;
     head.rotation.z =
-      lerp(lerp(-0.06, -0.92, c.gr), -0.52, c.cr) +
-      c.alert * 0.12 * awake +
-      Math.sin(ph * 2) * 0.04 * m +
-      Math.sin(t * 2.8 + c.phSeed) * 0.045 * c.gr * awake;
+      lerp(lerp(-0.05, -0.78, c.gr), -0.45, c.cr) +
+      c.alert * 0.14 * awake +
+      Math.sin(ph * 2) * 0.035 * m +
+      Math.sin(t * 2.8 + c.phSeed) * 0.04 * c.gr * awake;
     head.rotation.y =
-      (Math.sin(t * 0.55 + c.phSeed) * 0.08 + Math.sin(t * 1.4 + c.phSeed) * 0.12 * c.alert) *
-      awake;
+      (Math.sin(t * 0.55 + c.phSeed) * 0.09 + Math.sin(t * 1.5 + c.phSeed) * 0.14 * c.alert) * awake;
 
-    for (let i = 0; i < tail.length; i++) {
-      tail[i].rotation.z = -0.055;
-      tail[i].rotation.y =
-        Math.sin(t * 1.15 - i * 0.58 + ph * 0.5) * (0.07 + 0.065 * m) * awake;
-    }
+    deformTail(
+      (u) => -0.06 * u,
+      (u) => Math.sin(t * 1.15 - u * 3.0 + ph * 0.5) * (0.08 + 0.07 * m) * Math.pow(u, 0.9) * awake
+    );
   }
 
   return { root, anim };
 }
 
 // ---------------------------------------------------------------------------
-// T. rex: bipedal predator with articulated hindlimbs, jaw, claws, and tail.
+// 3. Tyrannosaurus rex:
+// Seamless powerful torso + S-curved muscular neck + massive sculpted skull
+// with brow ridges, serrated teeth, hinged lower jaw, clawed 2-fingered arms,
+// counterbalancing tail, and heavy digitigrade hindlimbs.
 // ---------------------------------------------------------------------------
 function buildRex() {
-  const SKIN = 0x6b5a3e;
-  const DARK = 0x4c3f2b;
-  const TEETH = 0xf1ead2;
-  const root = G();
-  const body = G();
+  const SKIN = 0x5d4f38;
+  const BELLY = 0xb8a888;
+  const TEETH = 0xf2ebd4;
+
+  const root = new THREE.Group();
+  const body = new THREE.Group();
   root.add(body);
 
-  const upper = G(0, 3.1, 0);
+  const upper = new THREE.Group();
+  upper.position.set(0, 3.05, 0);
   body.add(upper);
 
-  const chest = G(1.05, 0.12, 0);
-  upper.add(chest);
-  chest.add(mk([
-    paint(ell(1.05, 0.92, 0.78, 0, 0, 0, 16, 12), SKIN, null, { stripe: 0.35, ridge: 0.12 }),
-    paint(ell(0.82, 0.56, 0.46, 0.68, 0.25, 0, 14, 10), SKIN, null, { ridge: 0.12 }),
-  ]));
+  // Seamless torso + muscular S-curved neck
+  const torsoGeo = buildLoftedMesh(
+    [
+      { x: -1.95, y: 0.05, z: 0, ry: 0.68, rz: 0.58, ridge: 0.1 },
+      { x: -0.9, y: 0.1, z: 0, ry: 1.05, rz: 0.88, ridge: 0.15 },
+      { x: 0.35, y: 0.15, z: 0, ry: 1.14, rz: 0.92, ridge: 0.16 },
+      { x: 1.35, y: 0.25, z: 0, ry: 0.92, rz: 0.74, ridge: 0.14 },
+      { x: 1.95, y: 0.52, z: 0, ry: 0.66, rz: 0.54, ridge: 0.12 },
+      { x: 2.38, y: 0.85, z: 0, ry: 0.54, rz: 0.45, ridge: 0.1 },
+    ],
+    22,
+    { top: SKIN, belly: BELLY, stripe: 0.36, stripeFreq: 2.2 }
+  );
+  const torsoMesh = new THREE.Mesh(torsoGeo, matSolid);
+  torsoMesh.castShadow = true;
+  torsoMesh.receiveShadow = true;
+  upper.add(torsoMesh);
 
-  upper.add(mk([
-    paint(ell(1.92, 1.0, 0.82, 0, 0, 0, 18, 14), SKIN, null, { stripe: 0.35, ridge: 0.14 }),
-  ]));
-
-  const head = G(2.2, 0.75, 0);
+  // Sculpted T. rex Skull + Brow Bosses + Upper Teeth
+  const head = new THREE.Group();
+  head.position.set(2.28, 0.86, 0);
   upper.add(head);
 
-  const headParts = [
-    paint(ell(0.82, 0.47, 0.43, 0.6, 0, 0, 16, 12), SKIN, null, { ridge: 0.1 }),
-    paint(ell(0.72, 0.31, 0.31, 1.26, -0.04, 0, 14, 10), SKIN, null),
-    paint(ell(0.22, 0.11, 0.52, 0.75, 0.39, 0, 10, 8), DARK, DARK),
-    paint(ell(0.065, 0.065, 0.065, 0.85, 0.2, 0.35, 8, 6), 0xe8b530, 0xe8b530),
-    paint(ell(0.065, 0.065, 0.065, 0.85, 0.2, -0.35, 8, 6), 0xe8b530, 0xe8b530),
-  ];
-  for (let i = 0; i < 7; i++) {
-    const x = 0.52 + i * 0.14;
-    const tScale = i === 0 || i === 6 ? 0.78 : 1.05;
-    headParts.push(paint(tooth(x, -0.29, 0.26, false, tScale), TEETH, TEETH));
-    headParts.push(paint(tooth(x, -0.29, -0.26, false, tScale), TEETH, TEETH));
-  }
-  head.add(mk(headParts));
+  const craniumGeo = buildLoftedMesh(
+    [
+      { x: -0.1, y: 0.02, z: 0, ry: 0.52, rz: 0.46, ridge: 0.08 },
+      { x: 0.45, y: 0.06, z: 0, ry: 0.56, rz: 0.52, ridge: 0.12 },
+      { x: 0.92, y: 0.02, z: 0, ry: 0.42, rz: 0.38, ridge: 0.1 },
+      { x: 1.48, y: -0.04, z: 0, ry: 0.32, rz: 0.28, ridge: 0.06 },
+      { x: 1.82, y: -0.07, z: 0, ry: 0.2, rz: 0.2 },
+    ],
+    18,
+    { top: SKIN, belly: 0x423626, stripe: 0.15 }
+  );
+  const craniumMesh = new THREE.Mesh(craniumGeo, matSolid);
+  craniumMesh.castShadow = true;
+  head.add(craniumMesh);
 
-  const jaw = G(0.5, -0.22, 0);
+  // Lacrimal/postorbital brow horns
+  const browGeos = [];
+  for (const s of [1, -1]) {
+    const brow = buildLoftedMesh(
+      [
+        { x: 0.48, y: 0.42, z: s * 0.32, ry: 0.12, rz: 0.12 },
+        { x: 0.72, y: 0.52, z: s * 0.38, ry: 0.14, rz: 0.13 },
+        { x: 0.96, y: 0.42, z: s * 0.32, ry: 0.08, rz: 0.09 },
+      ],
+      10,
+      { top: 0x3b3123, belly: 0x3b3123, stripe: 0 }
+    );
+    browGeos.push(brow);
+  }
+  head.add(new THREE.Mesh(mergeGeometries(browGeos, false), matSolid));
+  head.add(makeEyePair(0.75, 0.24, 0.39, 0.075, 0xe8a825));
+
+  // Upper teeth row
+  const upperTeeth = [];
+  for (let i = 0; i < 8; i++) {
+    const x = 0.62 + i * 0.145;
+    const zOff = lerp(0.32, 0.17, i / 7);
+    const sc = i === 0 || i === 7 ? 0.75 : 1.1;
+    for (const s of [1, -1]) {
+      const t = new THREE.ConeGeometry(0.042 * sc, 0.24 * sc, 7);
+      t.rotateZ(Math.PI);
+      t.translate(x, -0.25, s * zOff);
+      upperTeeth.push(paintGeo(t, TEETH, 0xd4c8aa));
+    }
+  }
+  head.add(new THREE.Mesh(mergeGeometries(upperTeeth, false), matHorn));
+
+  // Articulated Lower Jaw + Lower Teeth
+  const jaw = new THREE.Group();
+  jaw.position.set(0.45, -0.22, 0);
   head.add(jaw);
-  const jawParts = [paint(ell(0.64, 0.14, 0.27, 0.5, -0.02, 0, 14, 8), SKIN, null)];
-  for (let i = 0; i < 6; i++) {
-    const x = 0.22 + i * 0.135;
-    jawParts.push(paint(tooth(x, 0.1, 0.19, true, 0.92), TEETH, TEETH));
-    jawParts.push(paint(tooth(x, 0.1, -0.19, true, 0.92), TEETH, TEETH));
-  }
-  jaw.add(mk(jawParts));
 
+  const jawGeo = buildLoftedMesh(
+    [
+      { x: -0.05, y: 0.02, z: 0, ry: 0.24, rz: 0.34 },
+      { x: 0.48, y: -0.04, z: 0, ry: 0.2, rz: 0.28 },
+      { x: 1.05, y: -0.02, z: 0, ry: 0.14, rz: 0.19 },
+      { x: 1.32, y: 0.01, z: 0, ry: 0.09, rz: 0.13 },
+    ],
+    14,
+    { top: 0x6e3a34, belly: BELLY, stripe: 0 }
+  );
+  const jawMesh = new THREE.Mesh(jawGeo, matSolid);
+  jawMesh.castShadow = true;
+  jaw.add(jawMesh);
+
+  const lowerTeeth = [];
+  for (let i = 0; i < 7; i++) {
+    const x = 0.24 + i * 0.145;
+    const zOff = lerp(0.24, 0.12, i / 6);
+    for (const s of [1, -1]) {
+      const t = new THREE.ConeGeometry(0.036, 0.19, 6);
+      t.translate(x, 0.12, s * zOff);
+      lowerTeeth.push(paintGeo(t, TEETH, 0xd4c8aa));
+    }
+  }
+  jaw.add(new THREE.Mesh(mergeGeometries(lowerTeeth, false), matHorn));
+
+  // Two-fingered clawed forelimbs
   const arms = [];
-  for (const sz of [1, -1]) {
-    const arm = G(1.55, -0.52, sz * 0.52);
-    arm.rotation.z = 0.52;
-    arm.add(mk([
-      paint(leg(0.45, 0.11, 0.075, 8), SKIN, null),
-      paint(leg(0.25, 0.07, 0.045, 6), DARK, DARK),
-    ]));
-    upper.add(arm);
+  for (const s of [1, -1]) {
+    const arm = buildArticulatedLimb({
+      upperLen: 0.46,
+      lowerLen: 0.36,
+      rHip: 0.14,
+      rKnee: 0.09,
+      rAnkle: 0.07,
+      footLen: 0.16,
+      footWidth: 0.16,
+      toeCount: 2,
+      clawLen: 0.12,
+      skinColor: SKIN,
+      isHind: false,
+    });
+    arm.hipPivot.position.set(1.58, -0.36, s * 0.56);
+    arm.hipPivot.rotation.z = 0.42;
+    arm.kneePivot.rotation.z = 0.75;
+    upper.add(arm.hipPivot);
     arms.push(arm);
   }
 
-  const tailRoot = G(-1.82, 0, 0);
+  // Heavy counterbalancing tail
+  const tailRoot = new THREE.Group();
+  tailRoot.position.set(-1.85, 0.06, 0);
   tailRoot.rotation.y = Math.PI;
   upper.add(tailRoot);
-  const tail = makeChain(tailRoot, [0, 0, 0], 8, 1.22, 0.66, 0.06, SKIN, { stripe: 0.32 });
 
-  const HIP = 2.75;
+  const TAIL_LEN = 8.4;
+  const tailStations = [];
+  for (let i = 0; i <= 16; i++) {
+    const t = i / 16;
+    tailStations.push({
+      x: t * TAIL_LEN,
+      y: Math.sin(t * Math.PI) * 0.12 - t * 0.28,
+      z: 0,
+      ry: lerp(0.68, 0.04, Math.pow(t, 0.76)),
+      rz: lerp(0.58, 0.04, Math.pow(t, 0.76)),
+      ridge: lerp(0.12, 0.0, t),
+    });
+  }
+  const tailMesh = new THREE.Mesh(
+    buildLoftedMesh(tailStations, 16, { top: SKIN, belly: BELLY, stripe: 0.34, stripeFreq: 2.0 }),
+    matSolid
+  );
+  tailMesh.castShadow = true;
+  tailMesh.receiveShadow = true;
+  tailRoot.add(tailMesh);
+  const deformTail = createSpineDeformer(tailMesh, 0, TAIL_LEN);
+
+  // Heavy Digitigrade Hindlimbs
+  const HIP = 2.82;
   const legs = [
-    [1, 0],
-    [-1, Math.PI],
-  ].map(([sz, off]) => {
-    const thigh = G(-0.2, HIP, sz * 0.74);
-    thigh.add(mk([paint(leg(1.62, 0.56, 0.33, 12), SKIN, null, { ridge: 0.12 })]));
-
-    const shin = G(0, -1.62, 0);
-    shin.add(mk([paint(leg(1.52, 0.31, 0.17, 12), DARK, DARK)]));
-    thigh.add(shin);
-
-    const foot = G(0, -1.52, 0);
-    const footParts = [paint(ell(0.52, 0.11, 0.31, 0.26, -0.04, 0, 12, 8), DARK, DARK)];
-    for (let t = -1; t <= 1; t++) {
-      const toe = new THREE.ConeGeometry(0.06, 0.26, 6);
-      toe.rotateZ(-Math.PI / 2);
-      toe.rotateY(t * 0.22);
-      toe.translate(0.76, -0.05, t * 0.12);
-      footParts.push(paint(toe, TEETH, TEETH));
-    }
-    foot.add(mk(footParts));
-    shin.add(foot);
-
-    body.add(thigh);
-    return { thigh, shin, foot, off };
+    { sz: 1, off: 0 },
+    { sz: -1, off: Math.PI },
+  ].map(({ sz, off }) => {
+    const limb = buildArticulatedLimb({
+      upperLen: 1.56,
+      lowerLen: 1.48,
+      rHip: 0.62,
+      rKnee: 0.34,
+      rAnkle: 0.22,
+      footLen: 0.68,
+      footWidth: 0.66,
+      toeCount: 3,
+      clawLen: 0.24,
+      skinColor: SKIN,
+      isHind: true,
+    });
+    limb.hipPivot.position.set(-0.22, HIP, sz * 0.76);
+    body.add(limb.hipPivot);
+    return { ...limb, baseY: HIP, off };
   });
 
   function anim(c) {
     const m = c.m;
     const ph = c.phase;
     const t = c.t;
-    const breath = Math.sin(t * 2.5 + c.phSeed) * (0.03 + 0.025 * m);
-    chest.scale.set(1 + breath * 0.35, 1 + breath, 1 + breath * 0.85);
+    const awake = 1 - c.cr;
+
+    const breath = Math.sin(t * 2.4 + c.phSeed) * (0.028 + 0.02 * m);
+    torsoMesh.scale.set(1, 1 + breath, 1 + breath * 1.1);
 
     for (const l of legs) {
       const s = Math.sin(ph + l.off);
       const lift = Math.max(0, Math.cos(ph + l.off));
-      l.thigh.rotation.z = 0.46 + s * 0.44 * m;
-      l.shin.rotation.z = -0.92 - lift * 0.58 * m;
-      l.foot.rotation.z = -(l.thigh.rotation.z + l.shin.rotation.z);
+      l.hipPivot.rotation.z = 0.42 + s * 0.44 * m + c.cr * 0.6;
+      l.kneePivot.rotation.z = -0.86 - lift * 0.58 * m - c.cr * 0.85;
+      l.anklePivot.rotation.z = -(l.hipPivot.rotation.z + l.kneePivot.rotation.z);
+      l.hipPivot.position.y = l.baseY + lift * 0.16 * m - c.cr * 1.88;
     }
 
-    body.position.y = -c.cr * 1.92 + Math.abs(Math.sin(ph)) * 0.08 * m + breath * 0.3;
-    const awake = 1 - c.cr;
+    body.position.y = -c.cr * 1.88 + Math.abs(Math.sin(ph)) * 0.09 * m + breath * 0.35;
 
-    upper.rotation.z =
-      -0.12 - c.ro * 0.14 + Math.sin(ph * 2) * 0.02 * m + breath * 0.25;
-    upper.rotation.y = Math.sin(ph) * 0.055 * m;
+    upper.rotation.z = -0.1 - c.ro * 0.18 + Math.sin(ph * 2) * 0.025 * m + breath * 0.25;
+    upper.rotation.y = Math.sin(ph) * 0.06 * m;
 
     for (let i = 0; i < arms.length; i++) {
-      arms[i].rotation.z = 0.52 + Math.sin(t * 2.2 + i + c.phSeed) * 0.08 * awake;
+      arms[i].hipPivot.rotation.z = 0.42 + Math.sin(t * 2.2 + i + c.phSeed) * 0.08 * awake;
     }
 
     head.rotation.z =
       Math.sin(t * 1.35 + c.phSeed) * 0.055 * awake -
-      0.46 * c.cr +
-      0.34 * c.ro +
+      0.44 * c.cr +
+      0.36 * c.ro +
       c.alert * 0.08 * awake;
-    head.rotation.y = Math.sin(t * 0.85 + c.phSeed) * 0.11 * awake;
-    jaw.rotation.z = -(c.ro * 0.68 + Math.max(0, Math.sin(t * 2.1 + c.phSeed)) * 0.04 * awake);
+    head.rotation.y = Math.sin(t * 0.85 + c.phSeed) * 0.12 * awake;
+    jaw.rotation.z = -(c.ro * 0.66 + Math.max(0, Math.sin(t * 2.1 + c.phSeed)) * 0.045 * awake);
 
-    for (let i = 0; i < tail.length; i++) {
-      const w = i / tail.length;
-      tail[i].rotation.z = i === 0 ? 0.1 : -0.02;
-      tail[i].rotation.y =
-        Math.sin(t * 0.85 - i * 0.52 + ph * 0.5) *
-        (0.05 + 0.065 * m + w * 0.045) *
-        awake;
-    }
+    deformTail(
+      (u) => 0.08 * u + Math.sin(ph * 2 - u * 2.0) * 0.03 * m,
+      (u) => Math.sin(t * 0.88 - u * 3.0 + ph * 0.5) * (0.07 + 0.085 * m) * Math.pow(u, 0.9) * awake
+    );
   }
 
   return { root, anim };
@@ -660,7 +1215,7 @@ const WALKERS = [
     count: 2,
     speed: 1.55,
     turn: 0.36,
-    stride: 3.5,
+    stride: 3.6,
     radius: 7,
     maxSlope: 0.55,
     half: [3.0, 1.2],
@@ -707,7 +1262,9 @@ function valid(x, z, sp) {
 }
 
 // ---------------------------------------------------------------------------
-// Pterosaur: arched wing membrane, wingtip flex, banking turns, ground landing.
+// 4. Pteranodon:
+// Seamless fuselage + cranial crest + long toothless beak + cambered bat-like
+// patagium wings with leading-edge wing spars and folding joints.
 // ---------------------------------------------------------------------------
 const LEG = 0.95;
 
@@ -733,9 +1290,9 @@ function wingGeometry(s, pts, cols, strip) {
   tri(A, B, C, cA, cB, cC, [0, 1], [1, 1], [1, 0]);
   tri(A, C, D, cA, cC, cD, [0, 1], [1, 0], [0, 0]);
 
-  const dark = new THREE.Color(0x4e3222);
-  const A2 = [A[0] - 0.14, A[1] + 0.015, A[2]];
-  const B2 = [B[0] - 0.14, B[1] + 0.015, B[2]];
+  const dark = new THREE.Color(0x4a2f1e);
+  const A2 = [A[0] - 0.13, A[1] + 0.02, A[2]];
+  const B2 = [B[0] - 0.13, B[1] + 0.02, B[2]];
   if (strip) {
     tri(A, B, B2, dark, dark, dark, [0, 1], [1, 1], [1, 0.85]);
     tri(A, B2, A2, dark, dark, dark, [0, 1], [1, 0.85], [0, 0.85]);
@@ -750,63 +1307,79 @@ function wingGeometry(s, pts, cols, strip) {
 }
 
 function buildPtero() {
-  const SKIN = 0xb0703f;
+  const SKIN = 0xa8693b;
   const BELLY = 0xe2c79a;
-  const mA = new THREE.Color(0xb5835a);
-  const mB = new THREE.Color(0x8a5a3c);
-  const root = G();
+  const mA = new THREE.Color(0xb8845a);
+  const mB = new THREE.Color(0x825336);
+  const root = new THREE.Group();
 
-  const beak = cone(0.105, 1.35, 10);
-  beak.translate(2.0, 0.3, 0);
-
-  const crest = ell(0.46, 0.26, 0.04, 0, 0, 0, 12, 8);
-  crest.rotateZ(0.52);
-  crest.translate(1.55, 0.62, 0);
-
-  const neck = seg(0.82, 0.17, 0.12, 10);
-  neck.rotateZ(0.35);
-  neck.translate(0.7, 0.05, 0);
-
-  const tail = cone(0.09, 0.82, 8);
-  tail.rotateY(Math.PI);
-  tail.translate(-0.75, 0, 0);
-
-  root.add(
-    mk([
-      paint(ell(0.86, 0.28, 0.28, 0, 0, 0, 16, 12), SKIN, BELLY, { ridge: 0.1 }),
-      paint(neck, SKIN, BELLY),
-      paint(ell(0.52, 0.16, 0.14, 1.75, 0.33, 0, 12, 8), SKIN, BELLY),
-      paint(beak, 0xcdb98c, 0xbfa97a),
-      paint(crest, 0xc8553a, 0x9e3f29),
-      paint(tail, SKIN, BELLY),
-      paint(ell(0.045, 0.045, 0.045, 1.85, 0.4, 0.12, 8, 6), 0x141414, 0x141414),
-      paint(ell(0.045, 0.045, 0.045, 1.85, 0.4, -0.12, 8, 6), 0x141414, 0x141414),
-    ])
+  // Seamless body -> neck -> skull -> long tapered beak
+  const bodyGeo = buildLoftedMesh(
+    [
+      { x: -1.35, y: -0.02, z: 0, ry: 0.03, rz: 0.03 },
+      { x: -0.75, y: 0.0, z: 0, ry: 0.22, rz: 0.22 },
+      { x: 0.0, y: 0.02, z: 0, ry: 0.31, rz: 0.29, ridge: 0.06 },
+      { x: 0.68, y: 0.08, z: 0, ry: 0.21, rz: 0.19 },
+      { x: 1.25, y: 0.26, z: 0, ry: 0.15, rz: 0.13 },
+      { x: 1.78, y: 0.36, z: 0, ry: 0.18, rz: 0.15, ridge: 0.05 },
+      { x: 2.35, y: 0.32, z: 0, ry: 0.11, rz: 0.09 },
+      { x: 3.35, y: 0.26, z: 0, ry: 0.02, rz: 0.02 },
+    ],
+    16,
+    { top: SKIN, belly: BELLY, stripe: 0.12 }
   );
+  const bodyMesh = new THREE.Mesh(bodyGeo, matSolid);
+  bodyMesh.castShadow = true;
+  root.add(bodyMesh);
+
+  // Swept-back cranial crest
+  const crestGeo = buildLoftedMesh(
+    [
+      { x: 1.72, y: 0.44, z: 0, ry: 0.12, rz: 0.04 },
+      { x: 1.32, y: 0.68, z: 0, ry: 0.22, rz: 0.03 },
+      { x: 0.92, y: 0.86, z: 0, ry: 0.08, rz: 0.015 },
+    ],
+    12,
+    { top: 0xc24c32, belly: 0x8c3420, stripe: 0 }
+  );
+  const crestMesh = new THREE.Mesh(crestGeo, matSolid);
+  crestMesh.castShadow = true;
+  root.add(crestMesh);
+  root.add(makeEyePair(1.86, 0.42, 0.13, 0.045, 0xe0a526));
 
   const legsG = [];
   for (const sz of [1, -1]) {
-    const lg = G(0.15, -0.18, sz * 0.17);
-    const foot = ell(0.18, 0.04, 0.09, 0.1, -LEG, 0, 8, 6);
-    lg.add(
-      mk([paint(leg(LEG - 0.15, 0.06, 0.035, 8), SKIN, SKIN), paint(foot, 0x4a4033, 0x3a3228)])
-    );
-    root.add(lg);
-    legsG.push(lg);
+    const limb = buildArticulatedLimb({
+      upperLen: 0.44,
+      lowerLen: 0.44,
+      rHip: 0.08,
+      rKnee: 0.05,
+      rAnkle: 0.035,
+      footLen: 0.22,
+      footWidth: 0.16,
+      toeCount: 3,
+      clawLen: 0.07,
+      skinColor: SKIN,
+      isHind: true,
+    });
+    limb.hipPivot.position.set(-0.15, -0.16, sz * 0.18);
+    root.add(limb.hipPivot);
+    legsG.push(limb.hipPivot);
   }
 
   const wings = [];
   for (const s of [1, -1]) {
-    const inner = G(0.25, 0.05, s * 0.2);
+    const inner = new THREE.Group();
+    inner.position.set(0.25, 0.06, s * 0.22);
     inner.add(
       new THREE.Mesh(
         wingGeometry(
           s,
           [
-            [0.2, 0.03, 0],
-            [-0.1, 0.06, 2.0],
-            [-0.45, -0.02, 2.0],
-            [-1.0, -0.02, 0],
+            [0.2, 0.04, 0],
+            [-0.1, 0.08, 2.05],
+            [-0.48, -0.02, 2.05],
+            [-0.98, -0.02, 0],
           ],
           [mA, mB, mB, mA],
           true
@@ -815,16 +1388,17 @@ function buildPtero() {
       )
     );
 
-    const outer = G(-0.1, 0.04, s * 2.0);
+    const outer = new THREE.Group();
+    outer.position.set(-0.1, 0.06, s * 2.05);
     outer.add(
       new THREE.Mesh(
         wingGeometry(
           s,
           [
             [0, 0.02, 0],
-            [-0.6, 0.05, 2.1],
-            [-1.2, -0.03, 2.1],
-            [-0.35, -0.02, 0],
+            [-0.65, 0.06, 2.2],
+            [-1.25, -0.03, 2.2],
+            [-0.38, -0.02, 0],
           ],
           [mB, mB, mB, mB],
           true
@@ -853,7 +1427,7 @@ export function createDinosaurs(scene) {
   const walkers = [];
   const fliers = [];
   const events = {
-    roars: [], // { name, x, y, z, intensity }
+    roars: [],
   };
 
   function spawnPoint(sp, apart) {
@@ -877,7 +1451,7 @@ export function createDinosaurs(scene) {
     const hR = height(c.x - si * hw, c.z + co * hw);
     const hL = height(c.x + si * hw, c.z - co * hw);
     return {
-      y: (hF + hB + hR + hL) / 4 - 0.03,
+      y: (hF + hB + hR + hL) / 4 - 0.02,
       pitch: clamp(Math.atan2(hF - hB, 2 * hl), -0.5, 0.5),
       roll: clamp(-Math.atan2(hR - hL, 2 * hw), -0.4, 0.4),
     };
@@ -962,7 +1536,6 @@ export function createDinosaurs(scene) {
     c.t += dt;
     const sleepy = env.light < 0.28;
 
-    // Proximity threat / social awareness
     let threat = 0;
     let threatDx = 0;
     let threatDz = 0;
@@ -988,7 +1561,6 @@ export function createDinosaurs(scene) {
       : clamp(threat + (env.storm ? 0.55 : env.rain * 0.25), 0, 1);
     c.alert = damp(c.alert, alertTarget, 3.2, dt);
 
-    // ---- decide what to do --------------------------------------------------
     if (c.mode === 'walk') {
       c.walkT -= dt;
       const dist = Math.hypot(c.tx - c.x, c.tz - c.z);
@@ -1000,7 +1572,6 @@ export function createDinosaurs(scene) {
       if (sleepy) {
         c.idleT = Math.max(c.idleT, 1);
       } else if (sp.name !== 'rex' && threat > 0.65 && !env.storm && Math.random() < dt * 0.6) {
-        // Herbivore steps away cautiously if a T. rex gets close
         const fleeAngle = Math.atan2(threatDz, threatDx);
         const fx = c.x + Math.cos(fleeAngle) * 24;
         const fz = c.z + Math.sin(fleeAngle) * 24;
@@ -1032,7 +1603,6 @@ export function createDinosaurs(scene) {
     }
     c.ro = damp(c.ro, roarActive ? 1 : 0, roarActive ? 9 : 5, dt);
 
-    // ---- steering -----------------------------------------------------------
     let targetSpeed = 0;
     if (c.mode === 'walk') {
       const want = Math.atan2(c.tz - c.z, c.tx - c.x);
@@ -1049,7 +1619,6 @@ export function createDinosaurs(scene) {
         urgency *
         (1 - 0.65 * Math.min(1, Math.abs(diff) / 1.2));
 
-      // Keep clear of other walkers
       for (const o of walkers) {
         if (o === c) continue;
         const dx = c.x - o.x;
@@ -1063,7 +1632,6 @@ export function createDinosaurs(scene) {
         }
       }
 
-      // Look ahead for terrain obstacles
       const co = Math.cos(c.theta);
       const si = Math.sin(c.theta);
       const far = 6 + c.speed * 2.5;
@@ -1094,7 +1662,6 @@ export function createDinosaurs(scene) {
     c.phase = (c.phase + (c.speed / sp.stride) * dt * TAU) % TAU;
     c.m = Math.min(1, c.speed / sp.speed);
 
-    // ---- sit on ground, tilt with slope -------------------------------------
     const pose = groundPose(c);
     c.y = damp(c.y, pose.y, 10, dt);
     c.pitch = damp(c.pitch, pose.pitch, 8, dt);
@@ -1352,7 +1919,11 @@ export function createDinosaurs(scene) {
     const bankT =
       p.mode === 'perch'
         ? 0
-        : clamp(Math.atan((p.omega * hs) / 7.5) + env.gust * 0.08 * Math.sin(clock * 3 + p.ph), -0.85, 0.85);
+        : clamp(
+            Math.atan((p.omega * hs) / 7.5) + env.gust * 0.08 * Math.sin(clock * 3 + p.ph),
+            -0.85,
+            0.85
+          );
     p.bank = damp(p.bank, bankT, 6, dt);
 
     const bob = Math.sin(p.phase) * 0.13 * p.amp;
@@ -1360,7 +1931,6 @@ export function createDinosaurs(scene) {
     p.rig.root.rotation.set(p.bank, -p.theta, p.pitch, 'YZX');
   }
 
-  // ---- main update --------------------------------------------------------
   function update(dt) {
     dt = Math.min(dt, 0.05);
     clock += dt;
