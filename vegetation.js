@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { height, riverX } from './terrain.js';
+import { height, riverX, waterfallPool } from './terrain.js';
 import { state } from './state.js';
 import { applyWhite } from './whiten.js';
 
@@ -111,7 +111,13 @@ function upNormals(geo) {
 function limb(from, to, r0, r1, seg = 6) {
   const dir = new V3().subVectors(to, from);
   const len = dir.length();
-  const g = new THREE.CylinderGeometry(r1, r0, len, seg, 1, false);
+  const g = new THREE.CylinderGeometry(r1, r0, len, seg + 3, 4, false);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { // irregular, furrowed surface
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const k = 1 + 0.13 * lumpNoise((x / r0) * 3, y * 4, (z / r0) * 3);
+    p.setX(i, x * k); p.setZ(i, z * k);
+  }
   g.translate(0, len / 2, 0);
   g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, dir.normalize()));
   g.translate(from.x, from.y, from.z);
@@ -121,7 +127,8 @@ function limb(from, to, r0, r1, seg = 6) {
 function barkPainter(bark, base = 4) {
   return (c, x, y, z) =>
     c.copy(bark).multiplyScalar(
-      (0.7 + 0.3 * clamp(y / base, 0, 1)) * (0.82 + 0.3 * lumpNoise(x * 4, y * 1.5, z * 4))
+      (0.7 + 0.3 * clamp(y / base, 0, 1)) * (0.82 + 0.3 * lumpNoise(x * 4, y * 1.5, z * 4)) *
+        (0.84 + 0.24 * Math.abs(lumpNoise(x * 17, y * 2.2, z * 17)))
     );
 }
 
@@ -172,6 +179,49 @@ function blob(rng, cx, cy, cz, r, base, o = {}) {
 }
 
 // ---------------------------------------------------------------------------
+// individual leaves around a cluster, to break up the smooth outline. Both
+// windings are emitted with an outward normal, so backs are not shaded black.
+// ---------------------------------------------------------------------------
+function leafCards(rng, cx, cy, cz, r, sy, base, count, size) {
+  const pos = [], nor = [], col = [];
+  const c = new THREE.Color();
+  const n = new V3(), a = new V3(), b = new V3(), mid = new V3();
+  for (let i = 0; i < count; i++) {
+    const u = rng() * 2 - 1, t = rng() * TAU, q = Math.sqrt(1 - u * u);
+    n.set(q * Math.cos(t), u, q * Math.sin(t));
+    const d = r * (0.82 + rng() * 0.4);
+    mid.set(cx + n.x * d, cy + n.y * d * sy, cz + n.z * d);
+    a.set(rng() - 0.5, rng() - 0.7, rng() - 0.5).normalize();
+    b.crossVectors(a, n).normalize();
+    const len = size * (0.7 + rng() * 0.6);
+    const pts = [
+      mid.clone().addScaledVector(a, -len), mid.clone().addScaledVector(b, len * 0.55),
+      mid.clone().addScaledVector(a, len), mid.clone().addScaledVector(b, -len * 0.55),
+    ];
+    c.copy(base).offsetHSL((rng() - 0.5) * 0.05, 0, (rng() - 0.5) * 0.1)
+      .multiplyScalar(0.72 + 0.48 * (u * 0.5 + 0.5));
+    const nn = n.clone().add(UP).normalize();
+    for (const k of [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2]) {
+      pos.push(pts[k].x, pts[k].y, pts[k].z);
+      nor.push(nn.x, nn.y, nn.z);
+      col.push(c.r, c.g, c.b);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
+}
+
+function leafyCluster(rng, x, y, z, r, base, o = {}, count = 70, size = 0.17) {
+  return join([
+    blob(rng, x, y, z, r * 0.78, base.clone().multiplyScalar(0.8), o),
+    leafCards(rng, x, y, z, r, o.squash ?? 0.85, base, count, size),
+  ]);
+}
+
+// ---------------------------------------------------------------------------
 // tree builders. Each returns { wood, leaves, height, canopyY } (base at y = 0)
 // ---------------------------------------------------------------------------
 function buildBroadleaf(seed, o = {}) {
@@ -204,7 +254,7 @@ function buildBroadleaf(seed, o = {}) {
   const leaves = [];
   let cy = 0, n = 0, top = 0;
   const add = (c, r, squash) => {
-    leaves.push(blob(rng, c.x, c.y, c.z, r, BROAD_LEAF, { squash }));
+    leaves.push(leafyCluster(rng, c.x, c.y, c.z, r, BROAD_LEAF, { squash }));
     cy += c.y; n++; top = Math.max(top, c.y + r * squash);
   };
   for (const t of ctx.tips) add(t, (1.1 + rng() * 0.5) * wide, 0.85);
@@ -248,6 +298,11 @@ function buildSpruce(seed, o = {}) {
     const ox = (rng() - 0.5) * 0.2, oz = (rng() - 0.5) * 0.2;
     g.translate(ox, y0 + h / 2, oz);
     const jit = 0.92 + rng() * 0.16;
+    for (let n = 0; n < 14; n++) {
+      const a = (n / 14) * TAU + rng() * 0.4;
+      leaves.push(leafCards(rng, ox + Math.cos(a) * r * 0.9, y0 + 0.1, oz + Math.sin(a) * r * 0.9,
+        0.28, 0.5, PINE_LEAF, 7, 0.15));
+    }
     leaves.push(smoothFinish(g, (c, x, y, z) => {
       const rr = Math.min(1, Math.hypot(x - ox, z - oz) / r);
       c.copy(PINE_LEAF).multiplyScalar((0.5 + 0.55 * rr) * (0.82 + 0.3 * clamp(y / H, 0, 1)) * jit);
@@ -282,8 +337,8 @@ function buildScotsPine(seed) {
     const start = new V3().lerpVectors(pts[0], pts[2], 0.45 + rng() * 0.55);
     growBranch(ctx, start, dir, 1.8 + rng() * 0.8, 0.12, 0, {});
   }
-  for (const t of ctx.tips) leaves.push(blob(rng, t.x, t.y + 0.25, t.z, 1.5 + rng() * 0.6, col, { squash: 0.5, lump: 0.25 }));
-  leaves.push(blob(rng, 0, H + 0.4, 0, 1.7, col, { squash: 0.55, lump: 0.25 }));
+  for (const t of ctx.tips) leaves.push(leafyCluster(rng, t.x, t.y + 0.25, t.z, 1.5 + rng() * 0.6, col, { squash: 0.5, lump: 0.25 }, 110, 0.15));
+  leaves.push(leafyCluster(rng, 0, H + 0.4, 0, 1.7, col, { squash: 0.55, lump: 0.25 }, 120, 0.15));
   return { wood: join(ctx.wood), leaves: join(leaves), height: H + 1.1, canopyY: H * 0.85 };
 }
 
@@ -318,7 +373,7 @@ function buildBirch(seed) {
   const col = BROAD_LEAF.clone().offsetHSL(0, 0, 0.03);
   const leaves = [];
   let cy = 0, n = 0, top = 0;
-  const add = (c, r) => { leaves.push(blob(rng, c.x, c.y, c.z, r, col, { squash: 1.1, lump: 0.24 })); cy += c.y; n++; top = Math.max(top, c.y + r * 1.1); };
+  const add = (c, r) => { leaves.push(leafyCluster(rng, c.x, c.y, c.z, r, col, { squash: 1.1, lump: 0.24 }, 60, 0.12)); cy += c.y; n++; top = Math.max(top, c.y + r * 1.1); };
   for (const t of ctx.tips) add(t, 0.8 + rng() * 0.35);
   add(new V3(0, H + 0.6, 0), 1.0);
   return { wood: join(ctx.wood), leaves: join(leaves), height: top, canopyY: cy / n };
@@ -363,7 +418,7 @@ function buildBush(seed) {
   const col = BROAD_LEAF.clone().offsetHSL(0, 0, -0.02);
   const leaves = [];
   let top = 0;
-  for (const t of ctx.tips) { const r = 0.5 + rng() * 0.3; leaves.push(blob(rng, t.x, t.y, t.z, r, col, { squash: 0.8, lump: 0.28 })); top = Math.max(top, t.y + r); }
+  for (const t of ctx.tips) { const r = 0.5 + rng() * 0.3; leaves.push(leafyCluster(rng, t.x, t.y, t.z, r, col, { squash: 0.8, lump: 0.28 }, 40, 0.1)); top = Math.max(top, t.y + r); }
   leaves.push(blob(rng, 0, 0.55, 0, 0.75, col, { squash: 0.8, lump: 0.28 }));
   leaves.push(blob(rng, (rng() - 0.5) * 0.6, 0.8, (rng() - 0.5) * 0.6, 0.65, col, { squash: 0.8, lump: 0.28 }));
   return { wood: join(ctx.wood), leaves: join(leaves), height: top, canopyY: 0.9 };
@@ -413,6 +468,35 @@ function grassGeo(seed, o) {
   return g;
 }
 
+// a rosette of arching fronds with paired leaflets
+function fernGeo(seed) {
+  const rng = makeRng(seed);
+  const pos = [], col = [];
+  const c = new THREE.Color();
+  const fronds = 9, S = 9;
+  for (let f = 0; f < fronds; f++) {
+    const a = (f / fronds) * TAU + rng() * 0.5;
+    const len = 0.7 + rng() * 0.5, rise = 0.45 + rng() * 0.45;
+    const dx = Math.cos(a), dz = Math.sin(a);
+    const at = (t) => [dx * len * t, rise * Math.sin(t * 2.3), dz * len * t];
+    for (let j = 1; j < S; j++) {
+      const t = j / S;
+      const p = at(t), q = at(t + 0.9 / S);
+      const w = 0.2 * Math.sin(Math.PI * Math.min(1, t * 0.9 + 0.1));
+      for (const side of [-1, 1]) {
+        const tip = [p[0] - dz * w * side + dx * 0.07, p[1] - w * 0.2, p[2] + dx * w * side + dz * 0.07];
+        c.setHex(0x3f7a35).lerp(new THREE.Color(0x86b84e), t).offsetHSL(0, 0, (rng() - 0.5) * 0.06);
+        for (const v of [p, tip, q]) { pos.push(...v); col.push(c.r, c.g, c.b); }
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.length, 3));
+  return upNormals(g);
+}
+
 function flowerGeo(petal) {
   const stem = new THREE.Color(0x4f7a38);
   const parts = [];
@@ -443,12 +527,26 @@ function slopeSteep(x, z, max) {
   return Math.hypot(hx, hz) > max;
 }
 
+// distance from the river toward the bluff, and offset along the river
+const fallLocal = (x, z) => ({
+  s: (x - riverX(waterfallPool.z)) * waterfallPool.side,
+  w: z - waterfallPool.z,
+});
+// plunge pool, falling water and upper stream: nothing grows here
+function inWaterfallWater(x, z) {
+  const { s, w } = fallLocal(x, z);
+  const pool = Math.hypot(s - waterfallPool.distance, w) < waterfallPool.radius + 1.5;
+  const stream = s > 0 && s < 47 && Math.abs(w) < 4.5;
+  return pool || stream;
+}
+
 function ground(x, z, { slope = 0.5, river = 26, avoidView = false, swampPad = 6 } = {}) {
   const h = height(x, z);
   if (!Number.isFinite(h)) return null;
   if (avoidView && Math.hypot(x - VIEW.x, z - VIEW.z) < VIEW.r) return null;
   if (Math.abs(x - riverX(z)) < river) return null;
   if (Math.hypot(x - SWAMP.x, z - SWAMP.z) < SWAMP_R + swampPad) return null;
+  if (inWaterfallWater(x, z)) return null;
   if (slopeSteep(x, z, slope)) return null;
   return { x, z, h };
 }
@@ -457,13 +555,23 @@ function ground(x, z, { slope = 0.5, river = 26, avoidView = false, swampPad = 6
 // wind sway. Bends from the base up (stiff low, flexible high), so trunk and
 // crown move together. Both meshes of a tree use the same instance phase.
 // ---------------------------------------------------------------------------
-function applySway(mesh, amp) {
-  mesh.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = { value: 0 };
-    shader.uniforms.uWindSpeed = { value: 0 };
-    shader.uniforms.uWindDir = { value: new THREE.Vector2(1, 0) };
-    shader.uniforms.uAmp = { value: amp };
-    mesh.userData.swayUniforms = shader.uniforms;
+// Must run AFTER applyWhite. The hook belongs on the material: three.js never
+// calls onBeforeCompile on a mesh.
+function applySway(mesh, amp, flutter = 0) {
+  const uniforms = {
+    uTime: { value: 0 },
+    uWindSpeed: { value: 0 },
+    uWindDir: { value: new THREE.Vector2(1, 0) },
+    uAmp: { value: amp },
+    uFlutter: { value: flutter },
+  };
+  mesh.userData.swayUniforms = uniforms;
+  const material = mesh.material;
+  const previousCompile = material.onBeforeCompile;
+  const previousKey = material.customProgramCacheKey;
+  material.onBeforeCompile = function (shader, renderer) {
+    previousCompile.call(this, shader, renderer);
+    Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace(
         'void main()',
@@ -471,6 +579,7 @@ function applySway(mesh, amp) {
 uniform float uWindSpeed;
 uniform vec2 uWindDir;
 uniform float uAmp;
+uniform float uFlutter;
 attribute float aSwayBase;
 attribute float aSwayTop;
 void main()`
@@ -483,9 +592,18 @@ float swayT = clamp( ( swayWorld.y - aSwayBase ) / max( aSwayTop - aSwayBase, 0.
 float sway = swayT * swayT;
 float ph = uTime * 2.2 + ( instanceMatrix[3].x + instanceMatrix[3].z ) * 0.05 + float( gl_InstanceID ) * 0.7;
 float angle = ( sin( ph ) * 0.7 + sin( ph * 2.3 + 1.7 ) * 0.3 ) * uWindSpeed;
-vec3 swayOffset = vec3( uWindDir.x, 0.0, uWindDir.y ) * ( angle + uWindSpeed * 0.35 ) * sway * uAmp;
+// gusts roll across the landscape in the wind direction
+float along = dot( instanceMatrix[3].xz, uWindDir );
+float gust = 0.65 + 0.7 * pow( 0.5 + 0.5 * sin( along * 0.07 - uTime * 1.4 ), 3.0 );
+vec3 swayOffset = vec3( uWindDir.x, 0.0, uWindDir.y ) * ( angle + uWindSpeed * 0.35 ) * gust * sway * uAmp;
+// quick small trembling of individual leaves
+float tremble = sin( uTime * 9.0 + swayWorld.x * 5.1 + swayWorld.y * 4.3 + swayWorld.z * 4.7 );
+swayOffset += vec3( 0.6, 1.0, -0.5 ) * tremble * uFlutter * swayT * ( 0.15 + uWindSpeed ) * gust;
 transformed += inverse( mat3( instanceMatrix ) ) * swayOffset;`
       );
+  };
+  material.customProgramCacheKey = function () {
+    return previousKey.call(this) + '|sway';
   };
 }
 
@@ -563,7 +681,7 @@ export function createVegetation(scene) {
 
   // ---- grass, tall grass, reeds, flowers ---------------------------------
   const grassPts = [], tallPts = [];
-  for (let i = 0; i < 420; i++) {
+  for (let i = 0; i < 620; i++) {
     const a = rng() * TAU, r = Math.sqrt(rng()) * GRASS_RADIUS;
     const c = ground(VIEW.x + Math.cos(a) * r, VIEW.z + Math.sin(a) * r, { slope: 0.75, river: GRASS_RIVER_CLEAR });
     if (!c) continue;
@@ -634,7 +752,7 @@ export function createVegetation(scene) {
     return { pts, n, base, sc, shade, jit };
   }
 
-  function buildMesh(geo, mat, tf, { swayHeight, amp, cast, whiteOpts }) {
+  function buildMesh(geo, mat, tf, { swayHeight, amp, cast, whiteOpts, flutter }) {
     const mesh = new THREE.InstancedMesh(geo, mat, tf.n);
     mesh.castShadow = cast;
     mesh.receiveShadow = true;
@@ -650,8 +768,8 @@ export function createVegetation(scene) {
     mesh.instanceColor.needsUpdate = true;
     geo.setAttribute('aSwayBase', new THREE.InstancedBufferAttribute(swB, 1));
     geo.setAttribute('aSwayTop', new THREE.InstancedBufferAttribute(swT, 1));
-    applySway(mesh, amp);
     if (whiteOpts) applyWhite(mesh, whiteOpts); else applyWhite(mesh);
+    applySway(mesh, amp, flutter);
     group.add(mesh);
     return mesh;
   }
@@ -671,7 +789,7 @@ export function createVegetation(scene) {
       const tf = makeTransforms(list, { min: info.scale[0], max: info.scale[1], sink: 0.1 });
       const opts = { swayHeight: v.height, amp: kind === 'bush' ? 0.25 : 0.9, cast: kind !== 'bush' };
       const trunk = v.wood ? buildMesh(v.wood, stdMat(), tf, opts) : null;
-      const foliage = v.leaves ? buildMesh(v.leaves, stdMat({ roughness: 0.85 }), tf, opts) : null;
+      const foliage = v.leaves ? buildMesh(v.leaves, stdMat({ roughness: 0.85 }), tf, { ...opts, flutter: 0.025 }) : null;
       plants.push({ kind, tint: info.tint, deciduous: info.deciduous, trunk, foliage, tf, canopyY: v.canopyY });
     });
   }
@@ -693,6 +811,22 @@ export function createVegetation(scene) {
     grassGeo(103, { blades: 7, hMin: 1.1, hMax: 1.9, spread: 0.3, wBase: 0.055, light: new THREE.Color(0x6a8a4a), dark: new THREE.Color(0x4a6234) }),
     grassMat(), reedTf, { swayHeight: 1.9, amp: 0.4, cast: true, whiteOpts: { slope: true } }
   );
+
+  // ferns crowding the damp ground around the pool, cliff and upper stream
+  const fernPts = [];
+  for (let i = 0; i < 2500 && fernPts.length < 260; i++) {
+    const s = 8 + rng() * 40, w = (rng() - 0.5) * 40;
+    const x = riverX(waterfallPool.z) + waterfallPool.side * s, z = waterfallPool.z + w;
+    if (inWaterfallWater(x, z) || slopeSteep(x, z, 0.9) || Math.abs(x - riverX(z)) < 11) continue;
+    const h = height(x, z);
+    if (h > -1) fernPts.push({ x, z, h });
+  }
+  let fernMesh = null;
+  if (fernPts.length) {
+    const fernTf = makeTransforms(fernPts, { min: 0.6, max: 1.4, sink: 0.03, squash: 0.3 });
+    fernMesh = buildMesh(fernGeo(104), grassMat(), fernTf,
+      { swayHeight: 0.8, amp: 0.2, flutter: 0.012, cast: false, whiteOpts: { slope: true } });
+  }
 
   // flowers: one mesh per colour; hidden outside spring / summer and under snow
   const flowerMeshes = [];
@@ -785,8 +919,9 @@ export function createVegetation(scene) {
   }
   applyLeaves(true);
 
-  const swayMeshes = [grassMesh, tallMesh, reedMesh, ...flowerMeshes];
-  const whiteMeshes = [grassMesh, tallMesh, reedMesh];
+  const coverMeshes = [grassMesh, tallMesh, reedMesh, ...(fernMesh ? [fernMesh] : [])];
+  const swayMeshes = [...coverMeshes, ...flowerMeshes];
+  const whiteMeshes = [...coverMeshes];
   for (const pl of plants) {
     if (pl.trunk) { swayMeshes.push(pl.trunk); whiteMeshes.push(pl.trunk); }
     if (pl.foliage) { swayMeshes.push(pl.foliage); whiteMeshes.push(pl.foliage); }
@@ -795,7 +930,7 @@ export function createVegetation(scene) {
   const counts = {
     pine: placed.pine.length, broadleaf: placed.broadleaf.length, birch: placed.birch.length,
     dead: placed.dead.length, bush: placed.bush.length,
-    grass: grassPts.length, tallGrass: tallPts.length, reeds: reedPts.length,
+    ferns: fernPts.length, grass: grassPts.length, tallGrass: tallPts.length, reeds: reedPts.length,
     flowers: flowerPts.reduce((a, b) => a + b.length, 0),
   };
 
@@ -836,7 +971,7 @@ export function createVegetation(scene) {
       }
 
       // ---- tints ----------------------------------------------------------------
-      for (const m of [grassMesh, tallMesh, reedMesh]) {
+      for (const m of coverMeshes) {
         const u = m.userData.tintUniform;
         if (u) u.value.copy(cur.grass);
       }
