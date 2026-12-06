@@ -3,13 +3,13 @@
 // Values: hour, day, season, temperature, cloudCover, wind (speed, direction),
 // rain, snowDepth, ice, soilMoisture, riverLevel. Every value has a default.
 //
-// One day = 2 minutes (120s) => 0.2 hours per real second.
+// One day = 10 minutes (600s) => 0.04 hours per real second.
 // 5 days per season. Starts on a spring morning at 07:00.
 
 const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
 const DAYS_PER_SEASON = 5;
-const SECONDS_PER_DAY = 120;
-const HOURS_PER_SECOND = 24 / SECONDS_PER_DAY; // 0.2
+const SECONDS_PER_DAY = 600;   // real seconds per game day: raise it for slower days
+const HOURS_PER_SECOND = 24 / SECONDS_PER_DAY;
 
 const SEASON_BASE_TEMP = { spring: 13, summer: 24, autumn: 11, winter: -4 };
 
