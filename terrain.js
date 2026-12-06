@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ImprovedNoise } from 'three/examples/jsm/math/ImprovedNoise.js';
 import { applyWhite } from './whiten.js';
+import { state } from './state.js';
 
 const noise = new ImprovedNoise();
 const { smoothstep, lerp, clamp } = THREE.MathUtils;
@@ -23,7 +24,7 @@ const ROCK = new THREE.Color(0x7a7266);
 // ---- Waterfall -------------------------------------------------------------
 // A rocky bluff beside the river: a stream crosses its top, drops over the lip
 // into a plunge pool, and the pool drains back into the river.
-const WATER_Y = -1.0;   // set this to the river surface height used in water.js
+const WATER_Y = -1.9;   // river surface at the default level (see water.js)
 const FALL_Z = 45;      // position along the river
 const FALL_SIDE = -1;   // -1 or 1: which bank the bluff stands on
 const LIP = 22;         // distance of the cliff edge from the river centre
@@ -36,6 +37,7 @@ export function riverX(z) {
 }
 
 const fallX = (s) => riverX(FALL_Z) + FALL_SIDE * s;
+export const waterfallPool = { side: FALL_SIDE, z: FALL_Z, distance: POOL, radius: 8.5 };
 export const waterfallPosition = { x: fallX(POOL + 2), y: WATER_Y, z: FALL_Z };
 
 function addWaterfallLand(x, z, h) {
@@ -318,7 +320,7 @@ function createWaterfall() {
   };
 
   const topY = TOP - 0.45;
-  const drop = topY - WATER_Y;
+  const drop = topY - (WATER_Y - 0.6); // ends just under the surface
 
   // three falling layers following a projectile arc from the lip
   const layers = [
@@ -341,13 +343,6 @@ function createWaterfall() {
     return [fallX(s), topY + noise.noise(u * 5, s * 0.8, 2) * 0.07, FALL_Z + (u - 0.5) * 4.4,
       smoothstep(v, 0, 0.12)];
   }), { color: 0x7fb3b8, opacity: 0.9, coverage: 0.5, speed: 0.4, repeat: 4 });
-
-  // plunge pool surface
-  const pool = new THREE.Mesh(new THREE.CircleGeometry(8.5, 48),
-    new THREE.MeshStandardMaterial({ color: 0x2f6a6c, transparent: true, opacity: 0.78, roughness: 0.12, metalness: 0.2 }));
-  pool.rotation.x = -Math.PI / 2;
-  pool.position.set(fallX(POOL), WATER_Y + 0.03, FALL_Z);
-  group.add(pool);
 
   // churning foam where the water lands
   const hitS = LIP - 4.8;
@@ -383,6 +378,7 @@ function createWaterfall() {
     group.add(points);
     return {
       mat,
+      points,
       step(dt) {
         list.forEach((q, i) => {
           q.age += dt;
@@ -416,6 +412,9 @@ function createWaterfall() {
     last = now;
     for (const f of flows) f.tex.offset.y = (f.tex.offset.y - f.speed * dt) % 1;
     foam.material.alphaMap.offset.x = Math.sin(now * 0.0011) * 0.08;
+    // foam and spray ride on the river as its level changes
+    const rise = (Number.isFinite(state.riverLevel) ? state.riverLevel : 0.5) - 0.5;
+    foam.position.y = spray.points.position.y = mist.points.position.y = rise;
     spray.step(dt);
     mist.step(dt);
     // particles are unlit, so dim them to match the scene (night, storms)

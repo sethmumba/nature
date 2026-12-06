@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { riverX } from './terrain.js';
+import { riverX, waterfallPool } from './terrain.js';
 import { state } from './state.js';
 import { applyWhite } from './whiten.js';
 
@@ -190,7 +190,13 @@ function buildRibbon({ across, step }) {
       const u = i / across;
       const s = (u - 0.5) * 2 * HALF_WIDTH;
       positions.push(cx + s, 0, z);
-      water.push(s, Math.abs(s) / HALF_WIDTH, bend);
+      // no shoreline foam or fade where the waterfall pool joins the river
+      let edge = Math.abs(s) / HALF_WIDTH;
+      if (s * waterfallPool.side > 0) {
+        const open = 1 - smoothstep(Math.abs(z - waterfallPool.z), 4, 7);
+        edge -= Math.max(0, edge - 0.4) * open;
+      }
+      water.push(s, edge, bend);
       uvs.push(u, r / rows);
       if (r > 0 && i > 0) {
         const d = r * (across + 1) + i;
@@ -226,11 +232,33 @@ function buildSwamp(centerX, [around, rings]) {
   return geo;
 }
 
+// Waterfall plunge pool: same water as the river, starting at the river's edge.
+function buildPool([around, rings]) {
+  const { side, z: centreZ, distance, radius } = waterfallPool;
+  const geo = new THREE.RingGeometry(0, radius, around, rings);
+  geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  const water = [];
+  for (let i = 0; i < pos.count; i++) {
+    const dx = pos.getX(i);
+    const dz = pos.getZ(i);
+    const z = centreZ + dz;
+    const s = Math.max(HALF_WIDTH - 0.05, (riverX(centreZ) - riverX(z)) * side + distance + dx * side);
+    // distance is measured from the river centre line, which bends with z
+    const x = riverX(z) + s * side;
+    pos.setXYZ(i, x, 0, z);
+    water.push(s * side, Math.hypot(dx, dz) / radius, 0);
+  }
+  geo.setAttribute('aWater', new THREE.Float32BufferAttribute(water, 3));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
 /* --------------------------------- Public --------------------------------- */
 
 export function createWater() {
   const riverW = createWaterMaterial({
-    shallow: 0x5e8f7a, deep: 0x0b3442, roughness: 0.08,
+    shallow: 0x8fc4cc, deep: 0x2f6a6c, roughness: 0.08,
     ripple: 1, wave: 1, foam: 0.85, opacity: 0.94,
   });
   const swampW = createWaterMaterial({
@@ -250,8 +278,13 @@ export function createWater() {
 
   river.receiveShadow = swamp.receiveShadow = true;
 
+  const pool = new THREE.Mesh(buildPool(MODES.ultra.swamp), river.material);
+  pool.userData = river.userData;
+  pool.position.y = -0.01;
+  pool.receiveShadow = true;
+
   const group = new THREE.Group();
-  group.add(river, swamp);
+  group.add(river, swamp, pool);
 
   let time = 0;
   let flow = 0;
